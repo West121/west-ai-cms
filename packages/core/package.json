@@ -1,0 +1,14 @@
+{
+  "name": "@west-ai-cms/core",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.7.0",
+    "zod": "^4.1.12"
+  }
+}

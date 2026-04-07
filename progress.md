@@ -1,0 +1,46 @@
+# Progress Log
+
+## 2026-04-07
+
+- Loaded and followed `using-superpowers`, `subagent-driven-development`, `dispatching-parallel-agents`, `planning-with-files`, and `verification-before-completion`.
+- Completed the remaining implementation round across auth/session, media storage, webhook delivery, queue execution, preview hardening, structured entry editing, and AI audit logging.
+- Added a public preview-link endpoint for site consumers, stabilized seeded demo entry IDs, and configured Next.js `allowedDevOrigins` for local multi-app Playwright runs.
+- Verified the full suite is green:
+  - `pnpm test`
+  - `pnpm typecheck`
+  - `pnpm build`
+  - `pnpm --dir apps/cms exec playwright test --config playwright.config.ts`
+  - `pnpm --dir apps/site exec playwright test --config playwright.config.ts`
+- No implementation work remains open in the tracked plan.
+- Started a new design pass for multilingual UI and local Docker infrastructure.
+- Confirmed the new scope:
+  - `apps/site` uses `next-intl` URL routing
+  - `apps/cms` uses cookie-based locale switching without URL changes
+  - only `Postgres + Redis + MinIO` run in Docker
+  - `cms/site` remain on the host machine
+  - final validation must include real browser tests and port-conflict handling
+- Preparing design and execution docs for the new scope.
+- Completed the i18n and local infrastructure implementation round:
+  - `apps/site` now uses `next-intl` URL routing with `/zh-CN` and `/en`
+  - `apps/cms` now uses cookie-based locale switching without URL changes
+  - shared locale messages live in `packages/i18n`
+  - UI copy, seed data, and demo content default to Chinese
+  - local infra is provided by `docker-compose.yml` with `Postgres + Redis + MinIO`
+- Fixed local DX gaps discovered during verification:
+  - root `.env` and db scripts now load environment variables consistently
+  - `pnpm db:generate`, `pnpm db:push`, and `pnpm db:seed` work against the local Docker stack
+  - `site` locale routing was stabilized by switching to always-prefixed locale URLs
+  - CMS and site Playwright selectors/config were updated to match the Chinese UI and local routing behavior
+- Re-verified the full stack after the i18n changes:
+  - `pnpm typecheck`
+  - `pnpm test`
+  - `pnpm build`
+  - `pnpm --dir apps/cms exec playwright test --config playwright.config.ts --reporter=line`
+  - `pnpm --dir apps/site exec playwright test --config playwright.config.ts --reporter=line`
+- Verified local infrastructure and host-app integration:
+  - `docker compose ps`
+  - `docker compose logs --tail=20 minio-init`
+  - `pnpm ports:check`
+  - `curl -I http://localhost:3001/`
+  - `curl -I http://localhost:3001/zh-CN`
+  - `curl -I http://localhost:3000/login`

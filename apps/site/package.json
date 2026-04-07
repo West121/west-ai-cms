@@ -1,0 +1,19 @@
+{
+  "name": "@west-ai-cms/site",
+  "private": true,
+  "scripts": {
+    "build": "next build",
+    "dev": "next dev",
+    "lint": "next lint",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.typecheck.json --noEmit"
+  },
+  "dependencies": {
+    "@west-ai-cms/i18n": "workspace:*",
+    "@west-ai-cms/sdk": "workspace:*",
+    "next-intl": "^4.8.3",
+    "next": "^15.5.3",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1"
+  }
+}

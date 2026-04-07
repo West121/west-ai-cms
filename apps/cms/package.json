@@ -1,0 +1,17 @@
+{
+  "name": "@west-ai-cms/cms",
+  "private": true,
+  "scripts": {
+    "build": "next build",
+    "dev": "next dev",
+    "lint": "next lint",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.typecheck.json --noEmit"
+  },
+  "dependencies": {
+    "next": "^15.5.3",
+    "next-intl": "^4.8.3",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1"
+  }
+}

@@ -1,0 +1,346 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum WorkspaceRoleKey {
+  OWNER
+  ADMIN
+  EDITOR
+  AUTHOR
+  VIEWER
+}
+
+enum FieldType {
+  TEXT
+  RICH_TEXT
+  SLUG
+  BOOLEAN
+  NUMBER
+  JSON
+  DATE_TIME
+}
+
+enum RevisionState {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  PUBLISHED
+  ARCHIVED
+}
+
+enum AiGenerationKind {
+  FIELD
+  DRAFT
+  QUALITY_CHECK
+}
+
+model User {
+  id          String       @id @default(cuid())
+  email       String       @unique
+  name        String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  memberships Membership[]
+  auditLogs   AuditLog[]   @relation("AuditActor")
+  revisions   EntryRevision[] @relation("RevisionAuthor")
+}
+
+model Workspace {
+  id              String            @id @default(cuid())
+  slug            String            @unique
+  name            String
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  memberships     Membership[]
+  roles           Role[]
+  rolePermissions RolePermission[]
+  auditLogs       AuditLog[]
+  contentTypes    ContentType[]
+  contentFields   ContentField[]
+  fieldValidations FieldValidation[]
+  entries         Entry[]
+  entryFieldValues EntryFieldValue[]
+  revisions       EntryRevision[]
+  publications    EntryPublication[]
+  releaseJobs     ReleaseJob[]
+  mediaAssets     MediaAsset[]
+  webhooks        WebhookEndpoint[]
+  webhookDeliveries WebhookDelivery[]
+  aiGenerations   AiGeneration[]
+}
+
+model Membership {
+  id          String     @id @default(cuid())
+  userId      String
+  workspaceId String
+  roleId      String
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  role        Role       @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, workspaceId])
+  @@index([workspaceId])
+}
+
+model Role {
+  id          String           @id @default(cuid())
+  workspaceId String
+  key         WorkspaceRoleKey
+  name        String
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  workspace   Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  memberships Membership[]
+  permissions RolePermission[]
+
+  @@unique([workspaceId, key])
+  @@index([workspaceId])
+}
+
+model RolePermission {
+  id          String   @id @default(cuid())
+  workspaceId String
+  roleId      String
+  action      String
+  enabled     Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  role        Role      @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, action])
+  @@index([workspaceId, action])
+}
+
+model AuditLog {
+  id          String    @id @default(cuid())
+  workspaceId String
+  actorId     String?
+  action      String
+  targetType  String
+  targetId    String?
+  metadata    Json?
+  createdAt   DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  actor       User?     @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt])
+  @@index([workspaceId, action])
+}
+
+model ContentType {
+  id                   String            @id @default(cuid())
+  workspaceId          String
+  name                 String
+  slug                 String
+  description          String?
+  supportsDraftPublish Boolean           @default(true)
+  isSystem             Boolean           @default(false)
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+  workspace            Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  fields               ContentField[]
+  entries              Entry[]
+
+  @@unique([workspaceId, slug])
+  @@index([workspaceId])
+}
+
+model ContentField {
+  id            String              @id @default(cuid())
+  workspaceId   String
+  contentTypeId String
+  name          String
+  slug          String
+  type          FieldType
+  required      Boolean             @default(false)
+  localized     Boolean             @default(false)
+  aiEnabled     Boolean             @default(false)
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  workspace     Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  contentType   ContentType         @relation(fields: [contentTypeId], references: [id], onDelete: Cascade)
+  validations   FieldValidation[]
+
+  @@unique([contentTypeId, slug])
+  @@index([workspaceId])
+}
+
+model FieldValidation {
+  id          String       @id @default(cuid())
+  workspaceId String
+  fieldId     String
+  kind        String
+  value       Json?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  field       ContentField @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, fieldId])
+}
+
+model Entry {
+  id             String             @id @default(cuid())
+  workspaceId      String
+  contentTypeId    String
+  slug             String?
+  title            String?
+  currentRevisionId String?            @unique
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  workspace        Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  contentType      ContentType        @relation(fields: [contentTypeId], references: [id], onDelete: Cascade)
+  currentRevision  EntryRevision?     @relation("CurrentRevision", fields: [currentRevisionId], references: [id], onDelete: SetNull)
+  fieldValues      EntryFieldValue[]
+  revisions        EntryRevision[]    @relation("EntryRevisions")
+  publications     EntryPublication[]
+  aiGenerations    AiGeneration[]
+
+  @@unique([workspaceId, contentTypeId, slug])
+  @@index([workspaceId, contentTypeId])
+}
+
+model EntryFieldValue {
+  id          String   @id @default(cuid())
+  workspaceId String
+  entryId     String
+  fieldSlug   String
+  value       Json
+  locale      String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  entry       Entry     @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@unique([entryId, fieldSlug, locale])
+  @@index([workspaceId, fieldSlug])
+}
+
+model EntryRevision {
+  id           String        @id @default(cuid())
+  workspaceId   String
+  entryId       String
+  revisionNumber Int
+  state        RevisionState @default(DRAFT)
+  data         Json
+  createdById  String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  workspace    Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  entry        Entry         @relation("EntryRevisions", fields: [entryId], references: [id], onDelete: Cascade)
+  currentForEntry Entry?     @relation("CurrentRevision")
+  createdBy    User?         @relation("RevisionAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+  publications EntryPublication[]
+
+  @@unique([entryId, revisionNumber])
+  @@index([workspaceId, entryId, state])
+}
+
+model EntryPublication {
+  id          String        @id @default(cuid())
+  workspaceId   String
+  entryId       String
+  revisionId    String
+  publishedAt   DateTime     @default(now())
+  unpublishedAt DateTime?
+  workspace     Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  entry         Entry        @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  revision     EntryRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, entryId, publishedAt])
+}
+
+model ReleaseJob {
+  id           String   @id @default(cuid())
+  workspaceId   String
+  entryId       String
+  revisionId    String
+  scheduledFor  DateTime
+  processedAt   DateTime?
+  status        String   @default("scheduled")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, status, scheduledFor])
+}
+
+model MediaAsset {
+  id          String    @id @default(cuid())
+  workspaceId String
+  filename    String
+  storageKey  String
+  url         String
+  mimeType    String
+  size        Int
+  title       String?
+  altText     String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
+}
+
+model WebhookEndpoint {
+  id          String            @id @default(cuid())
+  workspaceId String
+  name        String
+  eventName   String
+  targetUrl   String
+  secret      String?
+  isActive    Boolean           @default(true)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  workspace   Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  deliveries  WebhookDelivery[]
+
+  @@index([workspaceId, eventName])
+}
+
+model WebhookDelivery {
+  id             String          @id @default(cuid())
+  workspaceId    String
+  webhookId      String
+  eventName      String
+  payload        Json
+  attempt        Int             @default(1)
+  status         String          @default("pending")
+  responseStatus Int?
+  responseBody   String?
+  nextRetryAt    DateTime?
+  deliveredAt    DateTime?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  workspace      Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  webhook        WebhookEndpoint @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, eventName, status])
+}
+
+model AiGeneration {
+  id          String           @id @default(cuid())
+  workspaceId String
+  entryId     String?
+  kind        AiGenerationKind
+  fieldName   String?
+  provider    String
+  prompt      String?
+  input       Json?
+  output      Json?
+  accepted    Boolean          @default(false)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  workspace   Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  entry       Entry?           @relation(fields: [entryId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, kind, createdAt])
+}

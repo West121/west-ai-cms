@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "preserve",
+    "strict": true,
+    "resolveJsonModule": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "baseUrl": ".",
+    "types": ["node", "vitest/globals"],
+    "paths": {
+      "@west-ai-cms/db/*": ["packages/db/src/*"],
+      "@west-ai-cms/core/*": ["packages/core/src/*"],
+      "@west-ai-cms/auth/*": ["packages/auth/src/*"],
+      "@west-ai-cms/ai/*": ["packages/ai/src/*"],
+      "@west-ai-cms/i18n": ["packages/i18n/src/index.ts"],
+      "@west-ai-cms/i18n/*": ["packages/i18n/src/*"],
+      "@west-ai-cms/ui/*": ["packages/ui/src/*"],
+      "@west-ai-cms/sdk/*": ["packages/sdk/src/*"]
+    }
+  }
+}

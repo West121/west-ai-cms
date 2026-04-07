@@ -1,0 +1,64 @@
+name: west-ai-cms
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-west_ai_cms}
+      POSTGRES_USER: ${POSTGRES_USER:-west_ai_cms}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-west_ai_cms_password}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-west_ai_cms} -d ${POSTGRES_DB:-west_ai_cms}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--loglevel", "warning"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-west-ai-cms}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-west-ai-cms-secret}
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio_data:/data
+
+  minio-init:
+    image: minio/mc:latest
+    restart: "no"
+    depends_on:
+      - minio
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-west-ai-cms}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-west-ai-cms-secret}
+      S3_BUCKET: ${S3_BUCKET:-west-ai-cms-media}
+    entrypoint: ["/bin/sh", "/init/init-bucket.sh"]
+    volumes:
+      - ./docker/minio/init-bucket.sh:/init/init-bucket.sh:ro
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
