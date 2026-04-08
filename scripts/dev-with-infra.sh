@@ -96,6 +96,10 @@ pnpm db:seed
 cleanup() {
   local exit_code=$?
 
+  if [[ -n "${WORKER_PID:-}" ]] && kill -0 "$WORKER_PID" >/dev/null 2>&1; then
+    kill "$WORKER_PID" >/dev/null 2>&1 || true
+  fi
+
   if [[ -n "${CMS_PID:-}" ]] && kill -0 "$CMS_PID" >/dev/null 2>&1; then
     kill "$CMS_PID" >/dev/null 2>&1 || true
   fi
@@ -104,11 +108,15 @@ cleanup() {
     kill "$SITE_PID" >/dev/null 2>&1 || true
   fi
 
-  wait "${CMS_PID:-}" "${SITE_PID:-}" 2>/dev/null || true
+  wait "${WORKER_PID:-}" "${CMS_PID:-}" "${SITE_PID:-}" 2>/dev/null || true
   exit "$exit_code"
 }
 
 trap cleanup INT TERM EXIT
+
+printf '启动 worker...\n'
+(cd "$ROOT_DIR" && pnpm worker) &
+WORKER_PID=$!
 
 printf '启动 CMS（3000）...\n'
 (cd "$ROOT_DIR/apps/cms" && pnpm exec next dev --hostname 127.0.0.1 --port 3000) &
@@ -124,4 +132,4 @@ wait_for_http "http://127.0.0.1:3001/zh-CN" Site
 
 printf '本地应用已启动：CMS=%s，Site=%s。\n' "$CMS_APP_URL" "$SITE_APP_URL"
 
-wait "$CMS_PID" "$SITE_PID"
+wait "$WORKER_PID" "$CMS_PID" "$SITE_PID"

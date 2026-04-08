@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
-  createWorkspaceSession,
   createWorkspaceSessionCookie,
-  isWorkspaceSessionInput,
   workspaceSessionMaxAgeSeconds,
   workspaceSessionCookieName
 } from "../../../../lib/auth";
@@ -23,23 +21,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "AUTH_SECRET is required" }, { status: 500 });
   }
 
-  const session = isWorkspaceSessionInput(body)
-    ? createWorkspaceSession(body)
+  const parsed = loginInputSchema.safeParse(body);
+
+  const finalSession = parsed.success
+    ? await findWorkspaceSessionByLogin(parsed.data)
     : null;
-
-  const resolvedSession =
-    session ??
-    (async () => {
-      const parsed = loginInputSchema.safeParse(body);
-
-      if (!parsed.success) {
-        return null;
-      }
-
-      return findWorkspaceSessionByLogin(parsed.data);
-    })();
-
-  const finalSession = await resolvedSession;
 
   if (!finalSession) {
     return NextResponse.json({ error: "Invalid workspace session" }, { status: 400 });

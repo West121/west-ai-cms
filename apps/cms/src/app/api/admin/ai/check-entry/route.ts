@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAiGeneration } from "@west-ai-cms/core/cms/service";
 import { getAiProvider, getCmsRepository } from "../../../../../lib/cms-backend";
+import { requireAdminGuard } from "../../../../../lib/admin-guard";
 
 export async function POST(request: Request) {
   const body = (await request.json()) as {
@@ -10,6 +11,15 @@ export async function POST(request: Request) {
     entryId?: string;
   };
 
+  const guard = await requireAdminGuard(request, {
+    permission: "use_ai",
+    workspaceId: body.workspaceId ?? null
+  });
+
+  if (!guard.ok) {
+    return guard.response;
+  }
+
   const provider = getAiProvider();
   const data = await provider.checkEntry({
     title: body.title,
@@ -18,7 +28,7 @@ export async function POST(request: Request) {
 
   if (body.workspaceId) {
     await createAiGeneration(getCmsRepository(), {
-      workspaceId: body.workspaceId,
+      workspaceId: guard.workspaceId,
       entryId: body.entryId,
       kind: "quality_check",
       provider: provider.name,

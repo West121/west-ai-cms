@@ -31,7 +31,9 @@
 - `pnpm dev`
 - `pnpm dev:infra`
 - `pnpm build`
+- `pnpm docker:prod:config`
 - `pnpm lint`
+- `pnpm ops:check`
 - `pnpm test`
 - `pnpm typecheck`
 - `pnpm db:generate`
@@ -64,3 +66,54 @@
 - 内容类型、条目、媒体元数据、Webhook、AI 操作的管理接口
 - CMS 仪表盘页面用于模型管理与条目编辑
 - 示例站点消费公开交付层
+
+## 健康检查
+
+两个应用都提供匿名健康接口：
+
+- `CMS /api/health`: 进程存活检查
+- `CMS /api/ready`: 运行依赖与关键配置检查
+- `Site /api/health`: 进程存活检查
+- `Site /api/ready`: 对 CMS 上游与站点配置的就绪检查
+
+本地或容器启动后可执行：
+
+- `pnpm ops:check`
+- `pnpm ops:alerts`
+
+它会依次请求四个健康接口，适合作为部署后烟测脚本。
+`ops:alerts` 会在 `ready` 通过后继续拉取 CMS metrics，并按环境变量中的阈值对队列失败数、排队数、Webhook 失败数做告警判断；超限时会以非零状态退出。
+这些运维脚本会优先保留你显式传入的环境变量，只用 `.env` 或 `.env.production` 补默认值；需要切换配置文件时可传 `ENV_FILE=/path/to/file`。
+
+## 生产交付
+
+第四阶段会补齐以下交付文件：
+
+- GitHub Actions CI 工作流
+- `cms/site/worker` 生产 Dockerfile
+- `docker-compose.prod.yml`
+- `.env.production.example`
+
+生产部署建议使用容器编排入口，而不是复用本地 `dev-with-infra.sh`。本地开发仍以 `pnpm dev:infra` 为主。
+
+最小生产流程：
+
+1. 复制 `.env.production.example` 为 `.env.production`
+2. 按实际域名、密钥和对象存储参数修改 `.env.production`
+3. 执行 `ENV_FILE=.env.production pnpm docker:prod:config`
+4. 执行 `ENV_FILE=.env.production pnpm docker:prod:up`
+5. 执行 `CMS_APP_URL=<你的 CMS 地址> SITE_APP_URL=<你的 Site 地址> pnpm ops:check`
+
+`docker-compose.prod.yml` 会先启动基础设施和 `bootstrap` 服务，自动完成 `db push + seed`，然后再启动 `cms/site/worker`。
+
+## 备份与恢复
+
+最小数据库备份与恢复入口：
+
+- `ENV_FILE=.env.production pnpm ops:backup`
+- `ENV_FILE=.env.production pnpm ops:restore -- ./backups/postgres-YYYYMMDD-HHMMSS.sql`
+- `ENV_FILE=.env.production pnpm ops:drill -- ./backups/postgres-YYYYMMDD-HHMMSS.sql`
+
+默认会对生产 compose 中的 `postgres` 服务执行 `pg_dump` 和 `psql`。如果你的 Docker CLI 不在 PATH，可通过 `DOCKER_BIN=/绝对路径/docker` 覆盖。
+
+恢复演练会在生产 compose 的 `postgres` 容器内创建一个临时数据库，导入备份后执行最小校验 SQL，再自动清理临时数据库，不会修改主库。

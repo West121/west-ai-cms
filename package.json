@@ -9,13 +9,22 @@
     "db:seed": "bash -lc 'set -a; [ -f .env ] && source .env; set +a; pnpm --filter @west-ai-cms/db seed'",
     "dev:infra": "bash scripts/dev-with-infra.sh",
     "dev": "turbo dev",
+    "docker:prod:config": "docker compose -f docker-compose.prod.yml config",
+    "docker:prod:down": "docker compose -f docker-compose.prod.yml down",
+    "docker:prod:up": "docker compose -f docker-compose.prod.yml up -d --build",
     "lint": "turbo lint",
+    "ops:alerts": "bash scripts/check-alerts.sh",
+    "ops:backup": "bash scripts/backup-postgres.sh",
+    "ops:check": "bash scripts/check-runtime-health.sh",
+    "ops:drill": "bash scripts/recovery-drill.sh",
+    "ops:restore": "bash scripts/restore-postgres.sh",
     "ports:check": "bash scripts/check-ports.sh",
     "ports:free": "bash scripts/free-local-dev-ports.sh",
     "infra:down": "docker compose down",
     "infra:up": "docker compose up -d",
     "test": "turbo test",
-    "typecheck": "turbo typecheck"
+    "typecheck": "turbo typecheck",
+    "worker": "bash -lc 'set -a; [ -f .env ] && source .env; set +a; pnpm --filter @west-ai-cms/core build && pnpm --filter @west-ai-cms/ai build && node scripts/run-worker.mjs'"
   },
   "devDependencies": {
     "@playwright/test": "1.51.1",

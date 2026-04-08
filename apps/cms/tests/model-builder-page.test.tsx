@@ -9,7 +9,16 @@ const contentTypesResponse = {
       id: "post",
       name: "文章",
       slug: "post",
-      fields: [{ name: "标题", slug: "title", type: "text", required: true }]
+      fields: [
+        {
+          name: "标题",
+          slug: "title",
+          type: "text",
+          required: true,
+          localized: true,
+          aiEnabled: true
+        }
+      ]
     }
   ]
 };
@@ -67,6 +76,8 @@ describe("Models page", () => {
       target: { value: "text" }
     });
     fireEvent.click(screen.getByLabelText("字段 1 必填"));
+    fireEvent.click(screen.getByLabelText("本地化 1"));
+    fireEvent.click(screen.getByLabelText("启用 AI 1"));
 
     fireEvent.click(screen.getByRole("button", { name: "新增字段" }));
     fireEvent.change(screen.getByLabelText("字段名称 2"), {
@@ -104,7 +115,9 @@ describe("Models page", () => {
                     name: "标题",
                     slug: "headline",
                     type: "text",
-                    required: true
+                    required: true,
+                    localized: true,
+                    aiEnabled: true
                   }
                 ]
               })
@@ -115,5 +128,7 @@ describe("Models page", () => {
     expect(await screen.findByText("article")).toBeInTheDocument();
     expect(screen.getByText(/标题 \(headline\)/i)).toBeInTheDocument();
     expect(screen.getByText(/阅读时长 \(readingTime\)/i)).toBeInTheDocument();
+    expect(screen.getByTestId("field-localized-post-title")).toHaveTextContent("本地化");
+    expect(screen.getByTestId("field-ai-post-title")).toHaveTextContent("启用 AI");
   });
 });

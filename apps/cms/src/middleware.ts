@@ -1,5 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getWorkspaceSessionFromRequest } from "./lib/auth";
+import {
+  getWorkspaceSessionFromRequest,
+  workspaceSessionCookieName
+} from "./lib/auth";
 import { defaultLocale, localeCookieName, resolveCmsLocale } from "./i18n/routing";
 
 function isProtectedPath(pathname: string): boolean {
@@ -36,16 +39,33 @@ export async function middleware(request: NextRequest) {
   }
 
   const session = await getWorkspaceSessionFromRequest(request);
+  const hasSessionCookie = request.cookies.get(workspaceSessionCookieName) !== undefined;
 
   if (session) {
     return response;
   }
 
-  if (request.nextUrl.pathname.startsWith("/api/admin")) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const unauthorizedResponse = request.nextUrl.pathname.startsWith("/api/admin")
+    ? NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    : NextResponse.redirect(new URL("/login", request.url));
+
+  if (hasSessionCookie) {
+    unauthorizedResponse.cookies.set({
+      name: workspaceSessionCookieName,
+      value: "",
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 0
+    });
   }
 
-  return NextResponse.redirect(new URL("/login", request.url));
+  if (request.nextUrl.pathname.startsWith("/api/admin")) {
+    return unauthorizedResponse;
+  }
+
+  return unauthorizedResponse;
 }
 
 export const config = {

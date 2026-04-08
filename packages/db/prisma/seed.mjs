@@ -2,6 +2,13 @@ import { PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();
 
+function localizedValue(zhCN, en) {
+  return {
+    "zh-CN": zhCN,
+    en
+  };
+}
+
 async function upsertRole(workspaceId, role) {
   return prisma.role.upsert({
     where: {
@@ -85,9 +92,9 @@ async function main() {
       slug: "pages",
       description: "网站页面",
       fields: [
-        { id: "field_pages_title", name: "标题", slug: "title", type: "TEXT", required: true },
-        { id: "field_pages_excerpt", name: "摘要", slug: "excerpt", type: "TEXT", required: false },
-        { id: "field_pages_body", name: "正文", slug: "body", type: "RICH_TEXT", required: true }
+        { id: "field_pages_title", name: "标题", slug: "title", type: "TEXT", required: true, localized: true },
+        { id: "field_pages_excerpt", name: "摘要", slug: "excerpt", type: "TEXT", required: false, localized: true },
+        { id: "field_pages_body", name: "正文", slug: "body", type: "RICH_TEXT", required: true, localized: true }
       ]
     },
     {
@@ -96,9 +103,9 @@ async function main() {
       slug: "posts",
       description: "博客文章",
       fields: [
-        { id: "field_posts_title", name: "标题", slug: "title", type: "TEXT", required: true },
-        { id: "field_posts_excerpt", name: "摘要", slug: "excerpt", type: "TEXT", required: false },
-        { id: "field_posts_body", name: "正文", slug: "body", type: "RICH_TEXT", required: true }
+        { id: "field_posts_title", name: "标题", slug: "title", type: "TEXT", required: true, localized: true },
+        { id: "field_posts_excerpt", name: "摘要", slug: "excerpt", type: "TEXT", required: false, localized: true },
+        { id: "field_posts_body", name: "正文", slug: "body", type: "RICH_TEXT", required: true, localized: true }
       ]
     },
     {
@@ -107,8 +114,8 @@ async function main() {
       slug: "navigation",
       description: "导航菜单",
       fields: [
-        { id: "field_nav_label", name: "标签", slug: "label", type: "TEXT", required: true },
-        { id: "field_nav_items", name: "菜单项", slug: "items", type: "JSON", required: true }
+        { id: "field_nav_label", name: "标签", slug: "label", type: "TEXT", required: true, localized: true },
+        { id: "field_nav_items", name: "菜单项", slug: "items", type: "JSON", required: true, localized: true }
       ]
     }
   ];
@@ -157,7 +164,8 @@ async function main() {
         update: {
           name: field.name,
           type: field.type,
-          required: field.required
+          required: field.required,
+          localized: field.localized ?? false
         },
         create: {
           id: field.id,
@@ -166,7 +174,8 @@ async function main() {
           name: field.name,
           slug: field.slug,
           type: field.type,
-          required: field.required
+          required: field.required,
+          localized: field.localized ?? false
         }
       });
     }
@@ -242,6 +251,21 @@ async function main() {
     });
 
     for (const [fieldSlug, value] of Object.entries(values)) {
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        for (const [locale, localized] of Object.entries(value)) {
+          await prisma.entryFieldValue.create({
+            data: {
+              workspaceId,
+              entryId,
+              fieldSlug,
+              locale,
+              value: localized
+            }
+          });
+        }
+        continue;
+      }
+
       await prisma.entryFieldValue.create({
         data: {
           workspaceId,
@@ -277,8 +301,15 @@ async function main() {
     revisionId: "rev_home_1",
     publicationId: "pub_home_1",
     values: {
-      excerpt: "一个用于展示已发布页面和导航的站点示例。",
-      body: "这是一个展示页面、博客、导航、预览流程和 SEO 内容的中文示例站点。"
+      title: localizedValue("示例网站", "Example Website"),
+      excerpt: localizedValue(
+        "一个用于展示已发布页面和导航的站点示例。",
+        "A sample consumer site for published pages and navigation."
+      ),
+      body: localizedValue(
+        "这是一个展示页面、博客、导航、预览流程和 SEO 内容的中文示例站点。",
+        "This is a public frontend example that demonstrates pages, blog posts, navigation, and preview flows."
+      )
     }
   });
 
@@ -290,8 +321,15 @@ async function main() {
     revisionId: "rev_post_hello_world_1",
     publicationId: "pub_post_hello_world_1",
     values: {
-      excerpt: "这是一篇由 west-ai-cms 交付层提供的示例文章。",
-      body: "你好，世界。这篇文章来自 Prisma 种子数据。"
+      title: localizedValue("你好，世界", "Hello world"),
+      excerpt: localizedValue(
+        "这是一篇由 west-ai-cms 交付层提供的示例文章。",
+        "A placeholder post served by the west-ai-cms delivery layer."
+      ),
+      body: localizedValue(
+        "你好，世界。这篇文章来自 Prisma 种子数据。",
+        "Hello world. This post comes from the Prisma seed."
+      )
     }
   });
 
@@ -303,11 +341,17 @@ async function main() {
     revisionId: "rev_navigation_main_1",
     publicationId: "pub_navigation_main_1",
     values: {
-      label: "主导航",
-      items: [
-        { href: "/", label: "首页" },
-        { href: "/blog", label: "博客" }
-      ]
+      label: localizedValue("主导航", "Primary navigation"),
+      items: localizedValue(
+        [
+          { href: "/", label: "首页" },
+          { href: "/blog", label: "博客" }
+        ],
+        [
+          { href: "/", label: "Home" },
+          { href: "/blog", label: "Blog" }
+        ]
+      )
     }
   });
 

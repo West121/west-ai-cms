@@ -52,6 +52,33 @@ describe("auth session routes", () => {
     expect(session?.membership.role).toBe("OWNER");
   });
 
+  it("rejects a raw session payload on login", async () => {
+    const response = await loginPOST(
+      new Request("http://localhost/api/auth/login", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          userId: "user_1",
+          workspace: {
+            id: "workspace_1",
+            slug: "acme",
+            name: "Acme"
+          },
+          membership: {
+            userId: "user_1",
+            workspaceId: "workspace_1",
+            role: "OWNER"
+          }
+        })
+      })
+    );
+
+    expect(response.status).toBe(400);
+    expect(response.headers.get("set-cookie")).toBeNull();
+  });
+
   it("clears the session cookie on logout", async () => {
     const response = await logoutPOST(
       new Request("http://localhost/api/auth/logout", {
@@ -63,6 +90,7 @@ describe("auth session routes", () => {
     expect(response.headers.get("set-cookie")).toContain(
       `${workspaceSessionCookieName}=;`
     );
+    expect(response.headers.get("set-cookie")).toContain(`Max-Age=0`);
   });
 
   it("redirects dashboard requests without a valid session", async () => {
@@ -71,5 +99,22 @@ describe("auth session routes", () => {
 
     expect(response?.status).toBe(307);
     expect(response?.headers.get("location")).toBe("http://localhost/login");
+  });
+
+  it("clears invalid session cookies on protected requests", async () => {
+    const request = new NextRequest("http://localhost/dashboard", {
+      headers: {
+        cookie: `${workspaceSessionCookieName}=invalid`
+      }
+    });
+
+    const response = await middleware(request);
+
+    expect(response?.status).toBe(307);
+    expect(response?.headers.get("location")).toBe("http://localhost/login");
+    expect(response?.headers.get("set-cookie")).toContain(
+      `${workspaceSessionCookieName}=;`
+    );
+    expect(response?.headers.get("set-cookie")).toContain("Max-Age=0");
   });
 });

@@ -7,6 +7,15 @@ import { FieldEditor, type ContentFieldDefinition } from "./field-editor";
 
 type EntryState = "draft" | "in_review" | "approved" | "published" | "archived";
 
+type EntryRevisionRecord = {
+  id: string;
+  revisionNumber: number;
+  state: EntryState;
+  data: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+};
+
 type EntryRecord = {
   id: string;
   workspaceId: string;
@@ -17,14 +26,14 @@ type EntryRecord = {
   values: Record<string, unknown>;
   createdAt: string;
   updatedAt: string;
-  currentRevision: {
+  currentRevision: EntryRevisionRecord;
+  revisions: EntryRevisionRecord[];
+  publicationHistory?: Array<{
     id: string;
-    revisionNumber: number;
-    state: EntryState;
-    data: Record<string, unknown>;
-    createdAt: string;
-    updatedAt: string;
-  };
+    revisionId: string;
+    publishedAt: string;
+    unpublishedAt?: string;
+  }>;
   publishedAt?: string;
 };
 
@@ -47,7 +56,7 @@ type ContentTypeListResponse = {
   contentTypes?: ContentTypeRecord[];
 };
 
-type EntryAction = "submit_review" | "approve" | "publish";
+type EntryAction = "submit_review" | "approve" | "publish" | "rollback";
 type ExtendedEntryAction =
   | EntryAction
   | "reject"
@@ -60,6 +69,19 @@ type DraftState = {
   title: string;
   values: Record<string, unknown>;
 };
+
+type WorkflowSummary = {
+  action: ExtendedEntryAction;
+  previousState: EntryState;
+  nextState: EntryState;
+  previousRevisionNumber: number;
+  nextRevisionNumber: number;
+  occurredAt: string;
+};
+
+type CmsLocale = "zh-CN" | "en";
+
+const supportedLocales: CmsLocale[] = ["zh-CN", "en"];
 
 const emptyDraft = (): DraftState => ({
   contentTypeSlug: "posts",
@@ -85,6 +107,109 @@ function toDraft(entry: EntryRecord): DraftState {
   };
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+
+function getLocalizedValue(value: unknown, locale: CmsLocale) {
+  if (!isPlainObject(value)) {
+    return value;
+  }
+
+  if (value[locale] !== undefined) {
+    return value[locale];
+  }
+
+  if (value["zh-CN"] !== undefined) {
+    return value["zh-CN"];
+  }
+
+  if (value.en !== undefined) {
+    return value.en;
+  }
+
+  const firstValue = Object.values(value)[0];
+  return firstValue;
+}
+
+function updateLocalizedValue(
+  currentValue: unknown,
+  locale: CmsLocale,
+  nextValue: unknown
+) {
+  const nextRecord = isPlainObject(currentValue) ? { ...currentValue } : {};
+
+  if (nextValue === undefined) {
+    delete nextRecord[locale];
+  } else {
+    nextRecord[locale] = nextValue;
+  }
+
+  return Object.keys(nextRecord).length > 0 ? nextRecord : undefined;
+}
+
+function getFieldValue(
+  field: ContentFieldDefinition,
+  values: Record<string, unknown>,
+  locale: CmsLocale
+) {
+  const fieldValue = values[field.slug];
+
+  return field.localized ? getLocalizedValue(fieldValue, locale) : fieldValue;
+}
+
+function updateFieldValue(
+  values: Record<string, unknown>,
+  field: ContentFieldDefinition,
+  locale: CmsLocale,
+  nextValue: unknown
+) {
+  const nextValues = { ...values };
+
+  if (!field.localized) {
+    if (nextValue === undefined) {
+      delete nextValues[field.slug];
+    } else {
+      nextValues[field.slug] = nextValue;
+    }
+
+    return nextValues;
+  }
+
+  const updatedLocalizedValue = updateLocalizedValue(
+    nextValues[field.slug],
+    locale,
+    nextValue
+  );
+
+  if (updatedLocalizedValue === undefined) {
+    delete nextValues[field.slug];
+  } else {
+    nextValues[field.slug] = updatedLocalizedValue;
+  }
+
+  return nextValues;
+}
+
+function getCurrentBodyValue(
+  values: Record<string, unknown>,
+  locale: CmsLocale
+) {
+  const bodyValue = values.body;
+
+  return getLocalizedValue(bodyValue, locale);
+}
+
+function canRollbackEntry(entry: EntryRecord | null) {
+  if (!entry) {
+    return false;
+  }
+
+  const publicationHistory = entry.publicationHistory ?? [];
+  const revisionCount = entry.revisions?.length ?? 0;
+  return publicationHistory.length > 1 || revisionCount > 1;
+}
+
 async function readErrorMessage(response: Response) {
   try {
     const payload = (await response.json()) as { error?: string };
@@ -95,10 +220,19 @@ async function readErrorMessage(response: Response) {
 }
 
 export function EntriesAdminShell({
-  workspaceId
-}: Readonly<{ workspaceId: string }>) {
+  workspaceId,
+  scopedContentTypeSlug,
+  sectionKey
+}: Readonly<{
+  workspaceId: string;
+  scopedContentTypeSlug?: string;
+  sectionKey?: "pages" | "posts" | "navigation_menus";
+}>) {
   const t = useTranslations("contentEntries");
+  const localeSwitcherT = useTranslations("localeSwitcher");
+  const tSections = useTranslations("contentSections");
   const locale = useLocale();
+  const [activeLocale, setActiveLocale] = useState<CmsLocale>(locale as CmsLocale);
   const [entries, setEntries] = useState<EntryRecord[]>([]);
   const [contentTypes, setContentTypes] = useState<ContentTypeRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -112,16 +246,26 @@ export function EntriesAdminShell({
     score?: number;
     issues?: string[];
   } | null>(null);
+  const [workflowSummary, setWorkflowSummary] = useState<WorkflowSummary | null>(null);
 
   const selectedEntry =
     entries.find((entry) => entry.id === selectedEntryId) ?? null;
   const isEditing = selectedEntry !== null;
   const activeContentType =
     contentTypes.find((item) => item.slug === draft.contentTypeSlug) ?? null;
+  const sectionCopy = sectionKey
+    ? {
+        eyebrow: tSections(`${sectionKey}.eyebrow`),
+        title: tSections(`${sectionKey}.title`),
+        description: tSections(`${sectionKey}.description`),
+        newEntry: tSections(`${sectionKey}.newEntry`)
+      }
+    : null;
   const extendedActionLabels: Record<ExtendedEntryAction, string> = {
     submit_review: t("submitReview"),
     approve: t("approve"),
     publish: t("publish"),
+    rollback: t("rollback"),
     reject: t("reject"),
     archive: t("archive"),
     restore: t("restore")
@@ -130,6 +274,21 @@ export function EntriesAdminShell({
   function formatStateLabel(state: EntryState) {
     return t(`state.${state}`);
   }
+
+  useEffect(() => {
+    setActiveLocale(locale as CmsLocale);
+  }, [locale]);
+
+  useEffect(() => {
+    if (!scopedContentTypeSlug) {
+      return;
+    }
+
+    setDraft((current) => ({
+      ...current,
+      contentTypeSlug: scopedContentTypeSlug
+    }));
+  }, [scopedContentTypeSlug]);
 
   async function loadEntries(nextSelectionId?: string | null) {
     setLoading(true);
@@ -149,7 +308,10 @@ export function EntriesAdminShell({
       }
 
       const payload = (await response.json()) as EntryListResponse;
-      const nextEntries = payload.data ?? [];
+      const allEntries = payload.data ?? [];
+      const nextEntries = scopedContentTypeSlug
+        ? allEntries.filter((entry) => entry.contentTypeSlug === scopedContentTypeSlug)
+        : allEntries;
 
       setEntries(nextEntries);
 
@@ -229,30 +391,27 @@ export function EntriesAdminShell({
     setErrorMessage(null);
     setQualityReport(null);
     setPreviewUrl(null);
+    setWorkflowSummary(null);
   }
 
   function startNewEntry() {
     setSelectedEntryId(null);
-    setDraft(emptyDraft());
+    setDraft({
+      ...emptyDraft(),
+      contentTypeSlug: scopedContentTypeSlug ?? "posts"
+    });
     setStatusMessage(t("createMode"));
     setErrorMessage(null);
     setQualityReport(null);
     setPreviewUrl(null);
+    setWorkflowSummary(null);
   }
 
-  function updateDraftValue(fieldSlug: string, nextValue: unknown) {
+  function updateDraftValue(field: ContentFieldDefinition, nextValue: unknown) {
     setDraft((current) => {
-      const nextValues = { ...current.values };
-
-      if (nextValue === undefined) {
-        delete nextValues[fieldSlug];
-      } else {
-        nextValues[fieldSlug] = nextValue;
-      }
-
       return {
         ...current,
-        values: nextValues
+        values: updateFieldValue(current.values, field, activeLocale, nextValue)
       };
     });
   }
@@ -343,10 +502,19 @@ export function EntriesAdminShell({
       }
 
       const payload = (await response.json()) as { data: EntryRecord };
+      const nextEntry = payload.data;
+      setWorkflowSummary({
+        action,
+        previousState: selectedEntry.currentRevision.state,
+        nextState: nextEntry.currentRevision.state,
+        previousRevisionNumber: selectedEntry.currentRevision.revisionNumber,
+        nextRevisionNumber: nextEntry.currentRevision.revisionNumber,
+        occurredAt: nextEntry.currentRevision.updatedAt
+      });
       setStatusMessage(
         t("actionDone", { action: extendedActionLabels[action].toLowerCase() })
       );
-      await loadEntries(payload.data.id);
+      await loadEntries(nextEntry.id);
     } catch (error) {
       setErrorMessage(
         error instanceof Error ? error.message : t("workflowFailed")
@@ -371,7 +539,8 @@ export function EntriesAdminShell({
           workspaceId,
           entryId: selectedEntry?.id,
           contentTypeName: draft.contentTypeSlug,
-          title: draft.title
+          title: draft.title,
+          body: getCurrentBodyValue(draft.values, activeLocale)
         })
       });
 
@@ -390,15 +559,36 @@ export function EntriesAdminShell({
       const body = payload.data?.body ?? "";
       const summary = payload.data?.summary ?? "";
 
-      setDraft((current) => ({
-        ...current,
-        title: payload.data?.title ?? current.title,
-        values: {
-          ...current.values,
-          body,
-          excerpt: summary
-        }
-      }));
+      setDraft((current) => {
+        const bodyField = activeContentType?.fields.find((field) => field.slug === "body");
+        const excerptField = activeContentType?.fields.find((field) => field.slug === "excerpt");
+
+        return {
+          ...current,
+          title: payload.data?.title ?? current.title,
+          values: {
+            ...current.values,
+            ...(bodyField
+              ? {
+                  body: bodyField.localized
+                    ? updateLocalizedValue(current.values.body, activeLocale, body)
+                    : body
+                }
+              : {
+                  body
+                }),
+            ...(excerptField
+              ? {
+                  excerpt: excerptField.localized
+                    ? updateLocalizedValue(current.values.excerpt, activeLocale, summary)
+                    : summary
+                }
+              : {
+                  excerpt: summary
+                })
+          }
+        };
+      });
       setStatusMessage(t("aiDraftGenerated"));
     } catch (error) {
       setErrorMessage(
@@ -424,7 +614,7 @@ export function EntriesAdminShell({
           workspaceId,
           entryId: selectedEntry?.id,
           title: draft.title,
-          body: typeof draft.values.body === "string" ? draft.values.body : null
+          body: getCurrentBodyValue(draft.values, activeLocale)
         })
       });
 
@@ -500,11 +690,13 @@ export function EntriesAdminShell({
             letterSpacing: "0.08em"
           }}
         >
-          {t("eyebrow")}
+          {sectionCopy?.eyebrow ?? t("eyebrow")}
         </p>
-        <h1 style={{ fontSize: "2.5rem", margin: 0 }}>{t("title")}</h1>
+        <h1 style={{ fontSize: "2.5rem", margin: 0 }}>
+          {sectionCopy?.title ?? t("title")}
+        </h1>
         <p style={{ fontSize: "1.05rem", lineHeight: 1.7, margin: 0 }}>
-          {t("description")}
+          {sectionCopy?.description ?? t("description")}
         </p>
         <p style={{ margin: 0, color: "#5f430f" }}>{statusMessage}</p>
       </header>
@@ -555,7 +747,7 @@ export function EntriesAdminShell({
             onClick={startNewEntry}
             style={buttonStyle("primary")}
           >
-            {t("newEntry")}
+            {sectionCopy?.newEntry ?? t("newEntry")}
           </button>
 
           {errorMessage ? (
@@ -677,25 +869,29 @@ export function EntriesAdminShell({
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                gridTemplateColumns: scopedContentTypeSlug
+                  ? "minmax(0, 1fr)"
+                  : "repeat(2, minmax(0, 1fr))",
                 gap: "1rem"
               }}
             >
-              <Field label={t("contentTypeSlug")}>
-                <input
-                  aria-label={t("contentTypeSlug")}
-                  value={draft.contentTypeSlug}
-                  disabled={isEditing}
-                  onChange={(event) =>
-                    setDraft((current) => ({
-                      ...current,
-                      contentTypeSlug: event.target.value
-                    }))
-                  }
-                  placeholder={t("contentTypeSlugPlaceholder")}
-                  style={inputStyle()}
-                />
-              </Field>
+              {scopedContentTypeSlug ? null : (
+                <Field label={t("contentTypeSlug")}>
+                  <input
+                    aria-label={t("contentTypeSlug")}
+                    value={draft.contentTypeSlug}
+                    disabled={isEditing}
+                    onChange={(event) =>
+                      setDraft((current) => ({
+                        ...current,
+                        contentTypeSlug: event.target.value
+                      }))
+                    }
+                    placeholder={t("contentTypeSlugPlaceholder")}
+                    style={inputStyle()}
+                  />
+                </Field>
+              )}
               <Field label={t("entrySlug")}>
                 <input
                   aria-label={t("entrySlug")}
@@ -748,6 +944,35 @@ export function EntriesAdminShell({
                     : t("selectPrompt")}
                 </p>
               </div>
+              <div
+                role="group"
+                aria-label={localeSwitcherT("label")}
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: "0.5rem",
+                  alignItems: "center"
+                }}
+              >
+                {supportedLocales.map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setActiveLocale(item)}
+                    aria-pressed={activeLocale === item}
+                    style={{
+                      ...buttonStyle("secondary"),
+                      borderColor: activeLocale === item ? "#7f5a18" : "#ccb998",
+                      background: activeLocale === item ? "#f9e7c1" : "#fff8ec"
+                    }}
+                  >
+                    {item === "zh-CN" ? localeSwitcherT("zhCn") : localeSwitcherT("en")}
+                  </button>
+                ))}
+              </div>
+              <p style={{ margin: 0, color: "#6e5940" }}>
+                {t("localizedFieldHint")}
+              </p>
 
               {activeContentType?.fields.length ? (
                 <div style={{ display: "grid", gap: "1rem" }}>
@@ -755,9 +980,9 @@ export function EntriesAdminShell({
                     <FieldEditor
                       key={field.slug}
                       field={field}
-                      value={draft.values[field.slug]}
+                      value={getFieldValue(field, draft.values, activeLocale)}
                       disabled={saving}
-                      onChange={(nextValue) => updateDraftValue(field.slug, nextValue)}
+                      onChange={(nextValue) => updateDraftValue(field, nextValue)}
                     />
                   ))}
                 </div>
@@ -802,6 +1027,16 @@ export function EntriesAdminShell({
                       </button>
                     )
                   )}
+                  {canRollbackEntry(selectedEntry) ? (
+                    <button
+                      type="button"
+                      onClick={() => void transitionEntry("rollback")}
+                      disabled={saving}
+                      style={buttonStyle("secondary")}
+                    >
+                      {t("rollback")}
+                    </button>
+                  ) : null}
                 </>
               ) : null}
               <button
@@ -856,6 +1091,35 @@ export function EntriesAdminShell({
             </div>
           ) : null}
 
+          {workflowSummary ? (
+            <div
+              style={{
+                border: "1px solid #e2d7c3",
+                borderRadius: "0.85rem",
+                padding: "0.9rem",
+                background: "#fff"
+              }}
+            >
+              <strong>{t("workflowSummaryTitle")}</strong>
+              <p style={{ margin: "0.5rem 0 0", color: "#5f430f" }}>
+                {workflowSummary.action === "rollback"
+                  ? t("workflowSummaryRollback", {
+                      fromRevision: workflowSummary.previousRevisionNumber,
+                      toRevision: workflowSummary.nextRevisionNumber,
+                      nextState: formatStateLabel(workflowSummary.nextState)
+                    })
+                  : t("workflowSummaryMovedTo", {
+                      action: extendedActionLabels[workflowSummary.action].toLowerCase(),
+                      previousState: formatStateLabel(workflowSummary.previousState),
+                      nextState: formatStateLabel(workflowSummary.nextState)
+                    })}
+              </p>
+              <p style={{ margin: "0.35rem 0 0", color: "#6e5940" }}>
+                {new Date(workflowSummary.occurredAt).toLocaleString(locale)}
+              </p>
+            </div>
+          ) : null}
+
           {selectedEntry ? (
             <div
               style={{
@@ -879,6 +1143,66 @@ export function EntriesAdminShell({
                     })
                   : t("notPublished")}
               </p>
+              {selectedEntry.publicationHistory?.length ? (
+                <div style={{ marginTop: "0.75rem", display: "grid", gap: "0.5rem" }}>
+                  <strong>{t("publicationTimeline")}</strong>
+                  {selectedEntry.publicationHistory.map((publication) => (
+                    <div
+                      key={publication.id}
+                      style={{
+                        display: "grid",
+                        gap: "0.2rem",
+                        padding: "0.6rem 0.75rem",
+                        borderRadius: "0.75rem",
+                        background: "#fffaf0",
+                        border: "1px solid #eadfc9"
+                      }}
+                    >
+                      <span style={{ color: "#6a4b15", fontWeight: 600 }}>
+                        {t("publishedRevisionAt", {
+                          date: new Date(publication.publishedAt).toLocaleString(locale)
+                        })}
+                      </span>
+                      {publication.unpublishedAt ? (
+                        <span style={{ color: "#6e5940", fontSize: "0.85rem" }}>
+                          {t("unpublishedAt", {
+                            date: new Date(publication.unpublishedAt).toLocaleString(locale)
+                          })}
+                        </span>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+              <div style={{ marginTop: "0.75rem", display: "grid", gap: "0.5rem" }}>
+                {(selectedEntry.revisions ?? [selectedEntry.currentRevision]).map((revision) => (
+                  <div
+                    key={revision.id}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      gap: "0.75rem",
+                      padding: "0.6rem 0.75rem",
+                      borderRadius: "0.75rem",
+                      background:
+                        revision.id === selectedEntry.currentRevision.id ? "#fff2da" : "#fffaf0",
+                      border: "1px solid #eadfc9"
+                    }}
+                  >
+                    <div style={{ display: "grid", gap: "0.15rem" }}>
+                      <strong>
+                        {t("revisionLabel", { revisionNumber: revision.revisionNumber })}
+                      </strong>
+                      <span style={{ color: "#6e5940", fontSize: "0.85rem" }}>
+                        {new Date(revision.updatedAt).toLocaleString(locale)}
+                      </span>
+                    </div>
+                    <span style={{ color: "#6a4b15", fontSize: "0.85rem" }}>
+                      {formatStateLabel(revision.state)}
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
           ) : null}
 

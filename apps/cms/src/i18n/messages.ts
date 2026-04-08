@@ -35,7 +35,35 @@ export const messagesByLocale = {
       dashboard: "控制台",
       models: "内容模型",
       content: "内容条目",
+      pages: "页面",
+      posts: "文章",
+      menus: "导航菜单",
+      media: "媒体库",
+      tokens: "API Token",
+      webhooks: "Webhook",
+      audit: "审计中心",
+      search: "搜索",
       tagline: "一个工作区内完成内容、流程与分发。"
+    },
+    contentSections: {
+      pages: {
+        eyebrow: "页面运营",
+        title: "页面管理",
+        description: "集中管理站点页面内容、修订、预览与发布。",
+        newEntry: "新建页面"
+      },
+      posts: {
+        eyebrow: "文章运营",
+        title: "文章管理",
+        description: "管理博客文章、摘要、正文和发布状态。",
+        newEntry: "新建文章"
+      },
+      navigation_menus: {
+        eyebrow: "导航运营",
+        title: "导航管理",
+        description: "维护导航菜单与站点链接结构。",
+        newEntry: "新建导航"
+      }
     },
     dashboard: {
       eyebrow: "当前工作区",
@@ -100,6 +128,7 @@ export const messagesByLocale = {
       submitReview: "提交审核",
       approve: "批准",
       publish: "发布",
+      rollback: "回滚",
       reject: "驳回",
       archive: "归档",
       restore: "恢复",
@@ -108,10 +137,17 @@ export const messagesByLocale = {
       preview: "预览",
       previewLinkTitle: "预览链接",
       previewLinkDescription: "从 CMS 或站点外壳打开签名预览 URL。",
-      publicationHistory: "发布历史",
+      publicationHistory: "修订历史",
+      publicationTimeline: "发布时间线",
+      revisionLabel: "修订版 #{revisionNumber}",
       currentRevision: "当前修订版 #{revisionNumber} 处于 {state} 状态。",
       publishedAt: "已于 {date} 发布",
+      publishedRevisionAt: "发布于 {date}",
+      unpublishedAt: "下线于 {date}",
       notPublished: "尚未发布。",
+      workflowSummaryTitle: "最近一次工作流动作",
+      workflowSummaryMovedTo: "条目已{action}，状态从 {previousState} 变为 {nextState}。",
+      workflowSummaryRollback: "条目已从修订版 #{fromRevision} 回滚到修订版 #{toRevision}，当前状态为 {nextState}。",
       qualityReport: "质量报告",
       score: "评分：{score}",
       noIssues: "未发现明显问题。",
@@ -136,6 +172,7 @@ export const messagesByLocale = {
       previewFailed: "预览链接生成失败。",
       editingContentType: "正在编辑 {name}（{slug}）。",
       fieldEditorLabel: "条目字段",
+      localizedFieldHint: "本地化字段会按当前语言分别保存。",
       entryUntitled: "未命名条目",
       previewLinkUnavailable: "预览链接尚未生成。",
       state: {
@@ -184,7 +221,35 @@ export const messagesByLocale = {
       dashboard: "Dashboard",
       models: "Content Models",
       content: "Content Entries",
+      pages: "Pages",
+      posts: "Posts",
+      menus: "Navigation Menus",
+      media: "Media Library",
+      tokens: "API Tokens",
+      webhooks: "Webhooks",
+      audit: "Audit Center",
+      search: "Search",
       tagline: "Content, workflows, and delivery from one workspace."
+    },
+    contentSections: {
+      pages: {
+        eyebrow: "Page operations",
+        title: "Pages",
+        description: "Manage site pages, revisions, previews, and publishing from one place.",
+        newEntry: "New page"
+      },
+      posts: {
+        eyebrow: "Post operations",
+        title: "Posts",
+        description: "Manage blog posts, excerpts, article bodies, and publication state.",
+        newEntry: "New post"
+      },
+      navigation_menus: {
+        eyebrow: "Navigation operations",
+        title: "Navigation Menus",
+        description: "Maintain navigation menus and site link structures.",
+        newEntry: "New navigation menu"
+      }
     },
     dashboard: {
       eyebrow: "Active workspace",
@@ -249,6 +314,7 @@ export const messagesByLocale = {
       submitReview: "Submit review",
       approve: "Approve",
       publish: "Publish",
+      rollback: "Rollback",
       reject: "Reject",
       archive: "Archive",
       restore: "Restore",
@@ -257,10 +323,17 @@ export const messagesByLocale = {
       preview: "Preview",
       previewLinkTitle: "Preview link",
       previewLinkDescription: "Open the signed preview URL from the CMS or site shell.",
-      publicationHistory: "Publication history",
+      publicationHistory: "Revision history",
+      publicationTimeline: "Publication timeline",
+      revisionLabel: "Revision #{revisionNumber}",
       currentRevision: "Current revision #{revisionNumber} is {state}.",
       publishedAt: "Published {date}",
+      publishedRevisionAt: "Published at {date}",
+      unpublishedAt: "Unpublished at {date}",
       notPublished: "Not published yet.",
+      workflowSummaryTitle: "Latest workflow event",
+      workflowSummaryMovedTo: "Entry {action}; status moved from {previousState} to {nextState}.",
+      workflowSummaryRollback: "Entry rolled back from revision #{fromRevision} to revision #{toRevision}; current status is {nextState}.",
       qualityReport: "Quality report",
       score: "Score: {score}",
       noIssues: "No major issues detected.",
@@ -285,6 +358,7 @@ export const messagesByLocale = {
       previewFailed: "Preview link generation failed.",
       editingContentType: "Editing {name} ({slug}).",
       fieldEditorLabel: "Entry fields",
+      localizedFieldHint: "Localized fields are stored separately per language.",
       entryUntitled: "Untitled entry",
       previewLinkUnavailable: "Preview link is not available yet.",
       state: {

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getPublishedNavigationByKey } from "@west-ai-cms/core/cms/service";
 import { getCmsRepository } from "../../../../../../lib/cms-backend";
+import { requireOptionalPublicApiToken } from "../../../../../../lib/public-api-token";
 
 type RouteContext = {
   params: Promise<{
@@ -9,9 +10,21 @@ type RouteContext = {
   }>;
 };
 
-export async function GET(_request: Request, context: RouteContext) {
+export async function GET(request: Request, context: RouteContext) {
+  const tokenGuard = await requireOptionalPublicApiToken(request, "read:navigation");
+
+  if (!tokenGuard.ok) {
+    return tokenGuard.response;
+  }
+
   const { key, workspace } = await context.params;
-  const navigation = await getPublishedNavigationByKey(getCmsRepository(), workspace, key);
+  const locale = new URL(request.url).searchParams.get("locale") ?? undefined;
+  const navigation = await getPublishedNavigationByKey(
+    getCmsRepository(),
+    workspace,
+    key,
+    locale
+  );
 
   if (!navigation) {
     return NextResponse.json({ error: "Navigation not found" }, { status: 404 });
@@ -22,7 +35,8 @@ export async function GET(_request: Request, context: RouteContext) {
       data: navigation,
       meta: {
         key,
-        workspace
+        workspace,
+        locale
       }
     },
     { status: 200 }

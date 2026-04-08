@@ -72,6 +72,7 @@ model Workspace {
   webhooks        WebhookEndpoint[]
   webhookDeliveries WebhookDelivery[]
   aiGenerations   AiGeneration[]
+  apiTokens       ApiToken[]
 }
 
 model Membership {
@@ -343,4 +344,20 @@ model AiGeneration {
   entry       Entry?           @relation(fields: [entryId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, kind, createdAt])
+}
+
+model ApiToken {
+  id          String    @id @default(cuid())
+  workspaceId String
+  name        String
+  prefix      String
+  tokenHash   String    @unique
+  scopes      Json
+  isActive    Boolean   @default(true)
+  lastUsedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
 }

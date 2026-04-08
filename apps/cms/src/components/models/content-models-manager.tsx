@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 type ContentTypeField = {
   name: string;
   slug?: string;
   type: "text" | "rich_text" | "slug" | "boolean" | "number" | "json" | "date_time";
   required: boolean;
+  localized: boolean;
+  aiEnabled: boolean;
 };
 
 type ContentTypeItem = {
@@ -53,7 +55,9 @@ function createEmptyFieldDraft(index: number): FieldDraft {
     name: "",
     slug: "",
     type: "text",
-    required: false
+    required: false,
+    localized: false,
+    aiEnabled: false
   };
 }
 
@@ -101,6 +105,21 @@ export function ContentModelsManager({
   workspaceId
 }: Readonly<{ workspaceId: string }>) {
   const t = useTranslations("contentModels");
+  const locale = useLocale();
+  const localeCopy =
+    locale === "en"
+      ? {
+          localized: "Localized",
+          aiEnabled: "AI enabled",
+          enabled: "Enabled",
+          disabled: "Disabled"
+        }
+      : {
+          localized: "本地化",
+          aiEnabled: "启用 AI",
+          enabled: "已启用",
+          disabled: "已关闭"
+        };
   const [contentTypes, setContentTypes] = useState<ContentTypeItem[]>([]);
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
@@ -177,7 +196,9 @@ export function ContentModelsManager({
           name: field.name.trim(),
           slug: (field.slug?.trim() || slugify(field.name)).trim(),
           type: field.type,
-          required: field.required
+          required: field.required,
+          localized: field.localized,
+          aiEnabled: field.aiEnabled
         }))
         .filter((field) => field.name && field.slug)
     };
@@ -350,8 +371,8 @@ export function ContentModelsManager({
                   </label>
                 </div>
 
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                  <label style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>
+                <div style={checkboxRowStyle}>
+                  <label style={checkboxLabelStyle}>
                     <input
                       aria-label={t("requiredField", { index: index + 1 })}
                       type="checkbox"
@@ -359,6 +380,30 @@ export function ContentModelsManager({
                       onChange={(event) => updateField(field.id, { required: event.target.checked })}
                     />
                     {t("required")}
+                  </label>
+
+                  <label style={checkboxLabelStyle}>
+                    <input
+                      aria-label={`${localeCopy.localized} ${index + 1}`}
+                      type="checkbox"
+                      checked={field.localized}
+                      onChange={(event) =>
+                        updateField(field.id, { localized: event.target.checked })
+                      }
+                    />
+                    {localeCopy.localized}
+                  </label>
+
+                  <label style={checkboxLabelStyle}>
+                    <input
+                      aria-label={`${localeCopy.aiEnabled} ${index + 1}`}
+                      type="checkbox"
+                      checked={field.aiEnabled}
+                      onChange={(event) =>
+                        updateField(field.id, { aiEnabled: event.target.checked })
+                      }
+                    />
+                    {localeCopy.aiEnabled}
                   </label>
 
                   <button
@@ -426,6 +471,18 @@ export function ContentModelsManager({
                       {field.name}
                       {field.slug ? ` (${field.slug})` : ""}
                       {field.required ? " *" : ""} - {field.type}
+                      <span
+                        data-testid={`field-localized-${contentType.slug}-${field.slug ?? field.name}`}
+                        style={pillStyle}
+                      >
+                        {field.localized ? localeCopy.localized : localeCopy.disabled}
+                      </span>
+                      <span
+                        data-testid={`field-ai-${contentType.slug}-${field.slug ?? field.name}`}
+                        style={pillStyle}
+                      >
+                        {field.aiEnabled ? localeCopy.aiEnabled : localeCopy.disabled}
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -487,6 +544,31 @@ const fieldGridStyle: React.CSSProperties = {
 const labelPairStyle: React.CSSProperties = {
   display: "grid",
   gap: "0.4rem"
+};
+
+const checkboxRowStyle: React.CSSProperties = {
+  display: "flex",
+  flexWrap: "wrap",
+  gap: "0.75rem",
+  alignItems: "center",
+  justifyContent: "space-between"
+};
+
+const checkboxLabelStyle: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "0.5rem"
+};
+
+const pillStyle: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  marginLeft: "0.5rem",
+  padding: "0.1rem 0.45rem",
+  borderRadius: "999px",
+  background: "#f5efe0",
+  color: "#7f5a18",
+  fontSize: "0.78rem"
 };
 
 function messageStyle(color: string, background: string): React.CSSProperties {

@@ -1,4 +1,5 @@
 export * from "./audit/write-audit-log";
+export * from "./audit/types";
 export * from "./cms/memory-repository";
 export * from "./cms/prisma-repository";
 export * from "./cms/repository";

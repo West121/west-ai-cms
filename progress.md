@@ -44,3 +44,95 @@
   - `curl -I http://localhost:3001/`
   - `curl -I http://localhost:3001/zh-CN`
   - `curl -I http://localhost:3000/login`
+- Started a new productization planning round after the initial platform skeleton was pushed.
+- Confirmed that the next request is broader than a single feature and must be decomposed into staged sub-projects before implementation begins.
+- Completed the first productization implementation round:
+  - session login now only accepts workspace-bound credentials and rejects raw forged session payloads
+  - workspace context enforces membership/workspace matching and clears invalid auth state in middleware
+  - admin APIs now use a shared permission guard across content types, entries, AI, media, webhooks, and preview-link routes
+  - media/webhook routes now enforce `manage_media` and `manage_webhooks`
+  - webhook delivery records now store response status/body/delivery timestamps and can be updated after queue processing
+  - local worker runtime is available through `pnpm worker` and is wired into `scripts/dev-with-infra.sh`
+- Re-verified the strengthened foundation after implementation:
+  - `pnpm typecheck`
+  - `pnpm test`
+  - `pnpm build`
+  - `pnpm --dir apps/cms exec playwright test --config playwright.config.ts --reporter=line`
+  - `bash scripts/free-local-dev-ports.sh && pnpm --dir apps/site exec playwright test --config playwright.config.ts --reporter=line`
+- Continued Stage 2 content-operations implementation:
+  - content model builder now supports `localized` and `aiEnabled` field flags end-to-end
+  - entry editor supports `zh-CN` / `en` locale switching for localized fields
+  - public pages, posts, and navigation APIs resolve locale-specific values with fallback
+  - site CMS client now forwards locale so `/zh-CN/...` and `/en/...` consume the right content
+  - editor now shows revision history and supports rollback from the admin UI
+- Re-verified after localized-content and workflow updates:
+  - `pnpm typecheck`
+  - `pnpm test`
+  - `pnpm build`
+  - `pnpm --dir apps/cms exec playwright test --config playwright.config.ts --reporter=line`
+  - `pnpm --dir apps/site exec playwright test --config playwright.config.ts --reporter=line`
+- Expanded Stage 2 content operations further:
+  - added explicit workflow-summary feedback after review/approve/publish/rollback actions
+  - added a publication timeline alongside revision history in the entry editor
+  - added a dedicated media library dashboard page with list/upload/error states
+  - added scoped admin content entry routes for pages, posts, and navigation menus
+- Re-verified after media-library and scoped-entry updates:
+  - `pnpm typecheck`
+  - `pnpm test`
+  - `pnpm build`
+  - `pnpm --dir apps/cms exec playwright test --config playwright.config.ts --reporter=line`
+  - `pnpm --dir apps/site exec playwright test --config playwright.config.ts --reporter=line`
+- Started and completed Stage 3 platform-surfaces implementation:
+  - added an audit center with repository/service support, filtering API, and CMS dashboard page
+  - added a unified search surface for entries and media, including admin API and CMS search page
+  - added workspace-level API tokens with scope, status, hashing, public Bearer validation, and admin management UI
+  - added webhook delivery diagnostics with status, response code/body visibility, and dashboard support
+  - updated public content routes to support optional scoped Bearer tokens without breaking anonymous reads
+- Re-verified after Stage 3 platform-surfaces updates:
+  - `pnpm db:generate`
+  - `pnpm --dir apps/cms exec vitest run tests/admin-audit-route.test.ts tests/audit-center-page.test.tsx tests/admin-search-route.test.ts tests/search-center-page.test.tsx tests/admin-tokens-route.test.ts tests/tokens-page.test.tsx tests/admin-webhooks-route.test.ts tests/webhooks-page.test.tsx tests/public-posts-route.test.ts tests/public-pages-route.test.ts --reporter=dot`
+  - `pnpm --dir apps/cms exec tsc -p tsconfig.typecheck.json --noEmit`
+  - `pnpm typecheck`
+  - `pnpm test`
+  - `pnpm build`
+  - `pnpm --dir apps/cms exec playwright test --config playwright.config.ts --reporter=line`
+  - `pnpm --dir apps/site exec playwright test --config playwright.config.ts --reporter=line`
+- Started and completed the first enterprise-delivery wave:
+  - added a GitHub Actions CI workflow covering install, Prisma generate, typecheck, test, build, and both Playwright smoke suites
+  - added production Dockerfiles for `cms`, `site`, and `worker`
+  - added `docker-compose.prod.yml`, `.dockerignore`, and `.env.production.example`
+  - integrated a `bootstrap` service so production compose runs `db push + seed` before app startup
+  - added `/api/health` and `/api/ready` to both apps
+  - added `scripts/check-runtime-health.sh`, `scripts/backup-postgres.sh`, and `scripts/restore-postgres.sh`
+  - added root script entry points for production compose config/up/down and ops backup/restore
+- Re-verified after the enterprise-delivery wave:
+  - `bash -n scripts/check-runtime-health.sh`
+  - `bash -n scripts/backup-postgres.sh`
+  - `bash -n scripts/restore-postgres.sh`
+  - `docker compose -f docker-compose.prod.yml config`
+  - `pnpm typecheck`
+  - `pnpm test`
+  - `pnpm build`
+  - `pnpm --dir apps/cms exec playwright test --config playwright.config.ts --reporter=line`
+  - `pnpm --dir apps/site exec playwright test --config playwright.config.ts --reporter=line`
+- Completed the remaining enterprise-delivery work:
+  - added `/api/metrics` with ops-token or admin-session access
+  - added `scripts/check-alerts.sh` for threshold-based queue/webhook alert checks
+  - added `scripts/recovery-drill.sh` documentation and functional verification for restore drills
+  - unified ops env loading so explicit environment variables override `.env` / `.env.production` defaults
+  - fixed `.env.production.example` quoting so shell-based drills work with workspace names containing spaces
+- Re-verified after monitoring/alerting and recovery-drill hardening:
+  - `bash -n scripts/check-alerts.sh`
+  - `bash -n scripts/recovery-drill.sh`
+  - `bash -n scripts/check-runtime-health.sh`
+  - `bash -n scripts/backup-postgres.sh`
+  - `bash -n scripts/restore-postgres.sh`
+  - mock-backed `bash scripts/check-alerts.sh`
+  - fake-docker `bash scripts/recovery-drill.sh <dump.sql>`
+  - `docker compose -f docker-compose.prod.yml config`
+  - `pnpm typecheck`
+  - `pnpm test`
+  - `pnpm build`
+  - `pnpm --dir apps/cms exec playwright test --config playwright.config.ts --reporter=line`
+  - `pnpm --dir apps/site exec playwright test --config playwright.config.ts --reporter=line`
+- Phase 4 is now complete; the tracked roadmap has no remaining implementation work.

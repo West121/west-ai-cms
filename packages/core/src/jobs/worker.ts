@@ -1,4 +1,5 @@
 import { deliverWebhook } from "../webhooks/deliver-webhook";
+import { getNextRetryDelayMs } from "../webhooks/retry-policy";
 import type { JobQueue, QueueJobRecord } from "./queue";
 
 export type QueueWorkerHandlers = {
@@ -49,6 +50,7 @@ async function processWebhookJob(
   const result = await deliverWebhook({
     webhook: payload.webhook,
     delivery: payload.delivery,
+    maxAttempts: job.maxAttempts,
     fetchImpl: options.fetchImpl
   });
 
@@ -99,8 +101,20 @@ export async function runQueueWorker(options: QueueWorkerOptions) {
     }
 
     for (const job of dueJobs) {
-      await processQueuedJob(job, options);
-      await options.queue.completeJob(job.id);
+      try {
+        await processQueuedJob(job, options);
+        await options.queue.completeJob(job.id);
+      } catch (error) {
+        const nextRunAt =
+          job.attempts < job.maxAttempts
+            ? new Date(Date.now() + getNextRetryDelayMs(job.attempts))
+            : undefined;
+        await options.queue.failJob(
+          job.id,
+          error instanceof Error ? error.message : "Job processing failed",
+          nextRunAt
+        );
+      }
     }
   }
 }

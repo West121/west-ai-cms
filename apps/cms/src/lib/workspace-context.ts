@@ -37,16 +37,17 @@ export async function resolveWorkspaceContext(
   input: WorkspaceContextInput
 ): Promise<WorkspaceContext> {
   const session = input.session;
-  const workspace = session?.workspace
-    ? session.workspace
-    : input.resolveWorkspaceBySlug
+  const resolvedWorkspace = input.resolveWorkspaceBySlug
     ? await input.resolveWorkspaceBySlug(input.workspaceSlug)
     : input.workspace ?? null;
+  const sessionMatchesRequestedWorkspace =
+    !!session && !!resolvedWorkspace && session.workspace.slug === resolvedWorkspace.slug;
+  const workspace = sessionMatchesRequestedWorkspace
+    ? session.workspace
+    : resolvedWorkspace ?? session?.workspace ?? null;
 
-  const membership = session
-    ? workspace && session.workspace.slug === workspace.slug
-      ? session.membership
-      : null
+  const membership = sessionMatchesRequestedWorkspace
+    ? session.membership
     : input.membership ??
       (input.userId && workspace && input.resolveMembership
         ? await input.resolveMembership({

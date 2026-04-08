@@ -4,16 +4,22 @@ import { createEntryInputSchema } from "../entries/create-entry";
 import { transitionPublicationState } from "../publication/publish-entry";
 import type {
   CmsRepository,
+  CreateApiTokenInput,
   CreateAiGenerationInput,
   CreateMediaAssetInput,
   CreateWebhookDeliveryInput,
-  CreateWebhookInput
+  CreateWebhookInput,
+  UpdateWebhookDeliveryInput
 } from "./repository";
 import type {
+  AuditLogRecord,
   AiGenerationRecord,
+  ApiTokenRecord,
+  CmsSearchResultRecord,
   ContentTypeInput,
   ContentTypeRecord,
   EntryInput,
+  EntryPublicationRecord,
   EntryRecord,
   EntryRevisionRecord,
   EntryValues,
@@ -22,6 +28,7 @@ import type {
   PublishedNavigation,
   PublishedPage,
   PublishedPost,
+  ListAuditLogsInput,
   TransitionEntryInput,
   UpdateEntryInput,
   WebhookDeliveryRecord,
@@ -29,7 +36,6 @@ import type {
 } from "./types";
 
 type MemoryEntryRecord = EntryRecord & {
-  revisions: EntryRevisionRecord[];
   activePublicationRevisionId?: string;
 };
 
@@ -42,9 +48,11 @@ type MemoryRepositoryState = {
   contentTypes: ContentTypeRecord[];
   entries: MemoryEntryRecord[];
   mediaAssets: MediaAssetRecord[];
+  apiTokens: Array<ApiTokenRecord & { tokenHash?: string }>;
   webhooks: WebhookRecord[];
   webhookDeliveries: WebhookDeliveryRecord[];
   aiGenerations: AiGenerationRecord[];
+  auditLogs: AuditLogRecord[];
 };
 
 function nowIso() {
@@ -55,15 +63,47 @@ function normalizeValues(values: EntryValues): EntryValues {
   return JSON.parse(JSON.stringify(values));
 }
 
-function buildExcerpt(values: EntryValues) {
-  const excerptValue =
-    typeof values.excerpt === "string"
-      ? values.excerpt
-      : typeof values.summary === "string"
-        ? values.summary
-        : typeof values.body === "string"
-          ? values.body
-          : "";
+function isLocalizedRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function resolveLocalizedValue(value: unknown, locale = "zh-CN") {
+  if (!isLocalizedRecord(value)) {
+    return value;
+  }
+
+  const directMatch = value[locale];
+
+  if (directMatch !== undefined) {
+    return directMatch;
+  }
+
+  if (locale !== "zh-CN" && value["zh-CN"] !== undefined) {
+    return value["zh-CN"];
+  }
+
+  if (value.en !== undefined) {
+    return value.en;
+  }
+
+  const [firstValue] = Object.values(value);
+  return firstValue;
+}
+
+function resolveLocalizedString(value: unknown, locale = "zh-CN") {
+  const resolved = resolveLocalizedValue(value, locale);
+  return typeof resolved === "string" ? resolved : "";
+}
+
+function resolveLocalizedItems(value: unknown, locale = "zh-CN") {
+  const resolved = resolveLocalizedValue(value, locale);
+  return Array.isArray(resolved) ? resolved : [];
+}
+
+function buildExcerpt(values: EntryValues, locale = "zh-CN") {
+  const excerptValue = resolveLocalizedString(values.excerpt, locale)
+    || resolveLocalizedString(values.summary, locale)
+    || resolveLocalizedString(values.body, locale);
 
   return excerptValue.slice(0, 160);
 }
@@ -94,6 +134,10 @@ function findContentTypeBySlug(
 }
 
 function toEntryRecord(entry: MemoryEntryRecord): EntryRecord {
+  const revisions = [...entry.revisions].sort(
+    (left, right) => right.revisionNumber - left.revisionNumber
+  );
+
   return {
     id: entry.id,
     workspaceId: entry.workspaceId,
@@ -108,6 +152,13 @@ function toEntryRecord(entry: MemoryEntryRecord): EntryRecord {
       ...entry.currentRevision,
       data: normalizeValues(entry.currentRevision.data)
     },
+    revisions: revisions.map((revision) => ({
+      ...revision,
+      data: normalizeValues(revision.data)
+    })),
+    publicationHistory: entry.publicationHistory.map((publication) => ({
+      ...publication
+    })),
     publishedAt: entry.publishedAt
   };
 }
@@ -129,6 +180,19 @@ function createRevision(input: {
   } satisfies EntryRevisionRecord;
 }
 
+function createPublicationRecord(input: {
+  revisionId: string;
+  publishedAt?: string;
+  unpublishedAt?: string;
+}) {
+  return {
+    id: randomUUID(),
+    revisionId: input.revisionId,
+    publishedAt: input.publishedAt ?? nowIso(),
+    unpublishedAt: input.unpublishedAt
+  } satisfies EntryPublicationRecord;
+}
+
 function ensureEntry(
   state: MemoryRepositoryState,
   workspaceId: string,
@@ -145,8 +209,8 @@ function ensureEntry(
   return entry;
 }
 
-function buildPublishedPost(entry: MemoryEntryRecord): PublishedPost | null {
-  if (!entry.activePublicationRevisionId || !entry.slug || !entry.title || !entry.publishedAt) {
+function buildPublishedPost(entry: MemoryEntryRecord, locale = "zh-CN"): PublishedPost | null {
+  if (!entry.activePublicationRevisionId || !entry.slug || !entry.publishedAt) {
     return null;
   }
 
@@ -158,17 +222,23 @@ function buildPublishedPost(entry: MemoryEntryRecord): PublishedPost | null {
     return null;
   }
 
+  const title = resolveLocalizedString(publishedRevision.data.title, locale) || entry.title;
+
+  if (!title) {
+    return null;
+  }
+
   return {
     id: entry.id,
     slug: entry.slug,
-    title: entry.title,
-    excerpt: buildExcerpt(publishedRevision.data),
+    title,
+    excerpt: buildExcerpt(publishedRevision.data, locale),
     publishedAt: entry.publishedAt
   };
 }
 
-function buildPublishedPage(entry: MemoryEntryRecord): PublishedPage | null {
-  if (!entry.activePublicationRevisionId || !entry.slug || !entry.title || !entry.publishedAt) {
+function buildPublishedPage(entry: MemoryEntryRecord, locale = "zh-CN"): PublishedPage | null {
+  if (!entry.activePublicationRevisionId || !entry.slug || !entry.publishedAt) {
     return null;
   }
 
@@ -180,17 +250,26 @@ function buildPublishedPage(entry: MemoryEntryRecord): PublishedPage | null {
     return null;
   }
 
+  const title = resolveLocalizedString(publishedRevision.data.title, locale) || entry.title;
+
+  if (!title) {
+    return null;
+  }
+
   return {
     id: entry.id,
     slug: entry.slug,
-    title: entry.title,
-    excerpt: buildExcerpt(publishedRevision.data),
-    body: typeof publishedRevision.data.body === "string" ? publishedRevision.data.body : "",
+    title,
+    excerpt: buildExcerpt(publishedRevision.data, locale),
+    body: resolveLocalizedString(publishedRevision.data.body, locale),
     publishedAt: entry.publishedAt
   };
 }
 
-function buildPublishedNavigation(entry: MemoryEntryRecord): PublishedNavigation | null {
+function buildPublishedNavigation(
+  entry: MemoryEntryRecord,
+  locale = "zh-CN"
+): PublishedNavigation | null {
   if (!entry.activePublicationRevisionId || !entry.slug) {
     return null;
   }
@@ -203,27 +282,77 @@ function buildPublishedNavigation(entry: MemoryEntryRecord): PublishedNavigation
     return null;
   }
 
-  const items = Array.isArray(publishedRevision.data.items)
-    ? publishedRevision.data.items
-        .filter(
-          (item): item is { href: string; label: string } =>
-            typeof item === "object" &&
-            item !== null &&
-            "href" in item &&
-            typeof item.href === "string" &&
-            "label" in item &&
-            typeof item.label === "string"
-        )
-        .map((item) => ({ href: item.href, label: item.label }))
-    : [];
+  const items = resolveLocalizedItems(publishedRevision.data.items, locale)
+    .filter(
+      (item): item is { href: string; label: string } =>
+        typeof item === "object" &&
+        item !== null &&
+        "href" in item &&
+        typeof item.href === "string" &&
+        "label" in item &&
+        typeof item.label === "string"
+    )
+    .map((item) => ({ href: item.href, label: item.label }));
 
   return {
     key: entry.slug,
     label:
-      typeof publishedRevision.data.label === "string"
-        ? publishedRevision.data.label
-        : entry.title ?? "Navigation",
+      resolveLocalizedString(publishedRevision.data.label, locale)
+      || entry.title
+      || "Navigation",
     items
+  };
+}
+
+function normalizeSearchQuery(query: string) {
+  return query.trim().toLowerCase();
+}
+
+function includesQuery(value: string | undefined, query: string) {
+  if (!value) {
+    return false;
+  }
+
+  return value.toLowerCase().includes(query);
+}
+
+function compareSearchResults(
+  left: CmsSearchResultRecord,
+  right: CmsSearchResultRecord
+) {
+  return right.updatedAt.localeCompare(left.updatedAt) || left.type.localeCompare(right.type) || left.title.localeCompare(right.title);
+}
+
+function mapEntrySearchResult(entry: MemoryEntryRecord): CmsSearchResultRecord {
+  return {
+    id: entry.id,
+    workspaceId: entry.workspaceId,
+    type: "entry",
+    title: entry.title ?? entry.slug ?? entry.contentTypeSlug,
+    description: [entry.contentTypeSlug, entry.slug].filter(Boolean).join(" · "),
+    updatedAt: entry.updatedAt,
+    entryId: entry.id,
+    contentTypeSlug: entry.contentTypeSlug,
+    slug: entry.slug
+  };
+}
+
+function mapMediaSearchResult(asset: MediaAssetRecord): CmsSearchResultRecord {
+  return {
+    id: asset.id,
+    workspaceId: asset.workspaceId,
+    type: "media",
+    title: asset.title ?? asset.filename,
+    description: [asset.filename, asset.altText].filter(Boolean).join(" · "),
+    updatedAt: asset.updatedAt,
+    filename: asset.filename
+  };
+}
+
+function toLocalizedDemoValue<T>(zhCN: T, en: T) {
+  return {
+    "zh-CN": zhCN,
+    en
   };
 }
 
@@ -248,9 +377,9 @@ function seedDemoState(state: MemoryRepositoryState) {
       supportsDraftPublish: true,
       isSystem: true,
       fields: [
-        { name: "标题", slug: "title", type: "text", required: true },
-        { name: "摘要", slug: "excerpt", type: "text" },
-        { name: "正文", slug: "body", type: "rich_text", required: true }
+        { name: "标题", slug: "title", type: "text", required: true, localized: true },
+        { name: "摘要", slug: "excerpt", type: "text", localized: true },
+        { name: "正文", slug: "body", type: "rich_text", required: true, localized: true }
       ]
     },
     {
@@ -261,9 +390,9 @@ function seedDemoState(state: MemoryRepositoryState) {
       supportsDraftPublish: true,
       isSystem: true,
       fields: [
-        { name: "标题", slug: "title", type: "text", required: true },
-        { name: "摘要", slug: "excerpt", type: "text" },
-        { name: "正文", slug: "body", type: "rich_text", required: true }
+        { name: "标题", slug: "title", type: "text", required: true, localized: true },
+        { name: "摘要", slug: "excerpt", type: "text", localized: true },
+        { name: "正文", slug: "body", type: "rich_text", required: true, localized: true }
       ]
     },
     {
@@ -274,8 +403,8 @@ function seedDemoState(state: MemoryRepositoryState) {
       supportsDraftPublish: true,
       isSystem: true,
       fields: [
-        { name: "标签", slug: "label", type: "text", required: true },
-        { name: "菜单项", slug: "items", type: "json", required: true }
+        { name: "标签", slug: "label", type: "text", required: true, localized: true },
+        { name: "菜单项", slug: "items", type: "json", required: true, localized: true }
       ]
     }
   ];
@@ -312,8 +441,15 @@ function seedDemoState(state: MemoryRepositoryState) {
       slug: "home",
       title: "示例网站",
       values: {
-        excerpt: "一个用于展示已发布页面和导航的站点示例。",
-        body: "这是一个展示页面、博客、导航、预览流程和 SEO 内容的中文示例站点。"
+        title: toLocalizedDemoValue("示例网站", "Example Website"),
+        excerpt: toLocalizedDemoValue(
+          "一个用于展示已发布页面和导航的站点示例。",
+          "A sample consumer site for published pages and navigation."
+        ),
+        body: toLocalizedDemoValue(
+          "这是一个展示页面、博客、导航、预览流程和 SEO 内容的中文示例站点。",
+          "This is a public frontend example that demonstrates pages, blog posts, navigation, and preview flows."
+        )
       }
     },
     {
@@ -322,8 +458,15 @@ function seedDemoState(state: MemoryRepositoryState) {
       slug: "hello-world",
       title: "你好，世界",
       values: {
-        excerpt: "这是一篇由 west-ai-cms 交付层提供的示例文章。",
-        body: "你好，世界。这篇文章来自内存仓库中的预置数据。"
+        title: toLocalizedDemoValue("你好，世界", "Hello world"),
+        excerpt: toLocalizedDemoValue(
+          "这是一篇由 west-ai-cms 交付层提供的示例文章。",
+          "A placeholder post served by the west-ai-cms delivery layer."
+        ),
+        body: toLocalizedDemoValue(
+          "你好，世界。这篇文章来自内存仓库中的预置数据。",
+          "Hello world. This post comes from the in-memory repository seed."
+        )
       }
     },
     {
@@ -332,11 +475,17 @@ function seedDemoState(state: MemoryRepositoryState) {
       slug: "main",
       title: "主导航",
       values: {
-        label: "主导航",
-        items: [
-          { href: "/", label: "首页" },
-          { href: "/blog", label: "博客" }
-        ]
+        label: toLocalizedDemoValue("主导航", "Primary navigation"),
+        items: toLocalizedDemoValue(
+          [
+            { href: "/", label: "首页" },
+            { href: "/blog", label: "博客" }
+          ],
+          [
+            { href: "/", label: "Home" },
+            { href: "/blog", label: "Blog" }
+          ]
+        )
       }
     }
   ];
@@ -375,6 +524,7 @@ function seedDemoState(state: MemoryRepositoryState) {
       updatedAt: timestamp,
       currentRevision: revision,
       revisions: [revision],
+      publicationHistory: [createPublicationRecord({ revisionId: revision.id, publishedAt: timestamp })],
       activePublicationRevisionId: revision.id,
       publishedAt: timestamp
     });
@@ -388,10 +538,12 @@ export function createInMemoryCmsRepository(
     workspaces: [],
     contentTypes: [],
     entries: [],
-    mediaAssets: [],
-    webhooks: [],
+  mediaAssets: [],
+  apiTokens: [],
+  webhooks: [],
     webhookDeliveries: [],
-    aiGenerations: []
+    aiGenerations: [],
+    auditLogs: []
   };
 
   if (seedDemoContent) {
@@ -400,6 +552,20 @@ export function createInMemoryCmsRepository(
 
   return {
     state,
+    async listAuditLogs(input: ListAuditLogsInput) {
+      const resolvedWorkspaceId = resolveWorkspaceId(state, input.workspaceId) ?? input.workspaceId;
+
+      return state.auditLogs
+        .filter(
+          (log) =>
+            log.workspaceId === resolvedWorkspaceId &&
+            (input.action ? log.action === input.action : true) &&
+            (input.targetType ? log.targetType === input.targetType : true) &&
+            (input.actorId ? log.actorId === input.actorId : true)
+        )
+        .slice()
+        .sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime());
+    },
     async listContentTypes(workspaceId) {
       const resolvedWorkspaceId = resolveWorkspaceId(state, workspaceId) ?? workspaceId;
 
@@ -473,10 +639,11 @@ export function createInMemoryCmsRepository(
         title: parsed.title,
         values: normalizeValues(parsed.values),
         createdAt: timestamp,
-        updatedAt: timestamp,
-        currentRevision: revision,
-        revisions: [revision]
-      };
+      updatedAt: timestamp,
+      currentRevision: revision,
+      revisions: [revision],
+      publicationHistory: []
+    };
 
       state.entries.push(record);
       return toEntryRecord(record);
@@ -505,6 +672,11 @@ export function createInMemoryCmsRepository(
     async transitionEntry(input) {
       const workspaceId = resolveWorkspaceId(state, input.workspaceId) ?? input.workspaceId;
       const entry = ensureEntry(state, workspaceId, input.entryId);
+
+      if (input.action === "rollback") {
+        throw new Error("Rollback must be handled by rollbackEntryPublication");
+      }
+
       const nextState = transitionPublicationState({
         currentState: entry.currentRevision.state,
         action: input.action
@@ -523,16 +695,90 @@ export function createInMemoryCmsRepository(
       if (input.action === "publish") {
         entry.activePublicationRevisionId = entry.currentRevision.id;
         entry.publishedAt = nowIso();
+        entry.publicationHistory = entry.publicationHistory.map((publication) =>
+          publication.unpublishedAt
+            ? publication
+            : {
+                ...publication,
+                unpublishedAt: entry.publishedAt
+              }
+        );
+        entry.publicationHistory.push(
+          createPublicationRecord({
+            revisionId: entry.currentRevision.id,
+            publishedAt: entry.publishedAt
+          })
+        );
       }
 
       if (input.action === "archive") {
+        entry.publicationHistory = entry.publicationHistory.map((publication) =>
+          publication.unpublishedAt
+            ? publication
+            : {
+                ...publication,
+                unpublishedAt: entry.updatedAt
+              }
+        );
         entry.activePublicationRevisionId = undefined;
         entry.publishedAt = undefined;
       }
 
       return toEntryRecord(entry);
     },
-    async listPublishedPostsByWorkspaceSlug(workspaceSlug) {
+    async rollbackEntryPublication(input) {
+      const workspaceId = resolveWorkspaceId(state, input.workspaceId) ?? input.workspaceId;
+      const entry = ensureEntry(state, workspaceId, input.entryId);
+      const revisions = [...entry.revisions].sort(
+        (left, right) => right.revisionNumber - left.revisionNumber
+      );
+
+      const currentIndex = revisions.findIndex(
+        (revision) => revision.id === entry.currentRevision.id
+      );
+      const targetRevision = currentIndex >= 0 ? revisions[currentIndex + 1] : null;
+
+      if (!targetRevision) {
+        throw new Error("No previous revision available for rollback");
+      }
+
+      const rollbackTimestamp = nowIso();
+      entry.publicationHistory = entry.publicationHistory.map((publication) =>
+        publication.unpublishedAt
+          ? publication
+          : {
+              ...publication,
+              unpublishedAt: rollbackTimestamp
+            }
+      );
+      entry.currentRevision = {
+        ...targetRevision,
+        updatedAt: rollbackTimestamp
+      };
+      entry.revisions = entry.revisions.map((revision) =>
+        revision.id === targetRevision.id ? entry.currentRevision : revision
+      );
+      entry.values = normalizeValues(targetRevision.data);
+
+      if (targetRevision.state === "published") {
+        entry.publicationHistory.push(
+          createPublicationRecord({
+            revisionId: targetRevision.id,
+            publishedAt: rollbackTimestamp
+          })
+        );
+        entry.activePublicationRevisionId = targetRevision.id;
+        entry.publishedAt = rollbackTimestamp;
+      } else {
+        entry.activePublicationRevisionId = undefined;
+        entry.publishedAt = undefined;
+      }
+
+      entry.updatedAt = rollbackTimestamp;
+
+      return toEntryRecord(entry);
+    },
+    async listPublishedPostsByWorkspaceSlug(workspaceSlug, locale) {
       const workspaceId = getWorkspaceIdBySlug(state, workspaceSlug);
 
       if (!workspaceId) {
@@ -546,10 +792,10 @@ export function createInMemoryCmsRepository(
             entry.contentTypeSlug === "posts" &&
             entry.activePublicationRevisionId
         )
-        .map((entry) => buildPublishedPost(entry))
+        .map((entry) => buildPublishedPost(entry, locale))
         .filter((entry): entry is PublishedPost => entry !== null);
     },
-    async getPublishedPageBySlug(workspaceSlug, slug) {
+    async getPublishedPageBySlug(workspaceSlug, slug, locale) {
       const workspaceId = getWorkspaceIdBySlug(state, workspaceSlug);
 
       if (!workspaceId) {
@@ -564,9 +810,9 @@ export function createInMemoryCmsRepository(
           item.activePublicationRevisionId
       );
 
-      return entry ? buildPublishedPage(entry) : null;
+      return entry ? buildPublishedPage(entry, locale) : null;
     },
-    async getPublishedNavigationByKey(workspaceSlug, key) {
+    async getPublishedNavigationByKey(workspaceSlug, key, locale) {
       const workspaceId = getWorkspaceIdBySlug(state, workspaceSlug);
 
       if (!workspaceId) {
@@ -581,7 +827,7 @@ export function createInMemoryCmsRepository(
           item.activePublicationRevisionId
       );
 
-      return entry ? buildPublishedNavigation(entry) : null;
+      return entry ? buildPublishedNavigation(entry, locale) : null;
     },
     async getPreviewEntry(workspaceSlug, entryId) {
       const workspaceId = getWorkspaceIdBySlug(state, workspaceSlug);
@@ -602,10 +848,7 @@ export function createInMemoryCmsRepository(
         id: entry.id,
         slug: entry.slug,
         title: entry.title,
-        body:
-          typeof entry.currentRevision.data.body === "string"
-            ? entry.currentRevision.data.body
-            : undefined,
+        body: resolveLocalizedString(entry.currentRevision.data.body) || undefined,
         status: entry.currentRevision.state,
         type: entry.contentTypeSlug.slice(0, -1) || entry.contentTypeSlug,
         values: normalizeValues(entry.currentRevision.data)
@@ -629,9 +872,96 @@ export function createInMemoryCmsRepository(
       state.mediaAssets.push(asset);
       return asset;
     },
+    async searchWorkspaceContent(workspaceId, query) {
+      const resolvedWorkspaceId = resolveWorkspaceId(state, workspaceId) ?? workspaceId;
+      const normalizedQuery = normalizeSearchQuery(query);
+
+      if (!normalizedQuery) {
+        return [];
+      }
+
+      const entryResults = state.entries
+        .filter((entry) => entry.workspaceId === resolvedWorkspaceId)
+        .filter(
+          (entry) =>
+            includesQuery(entry.title, normalizedQuery) ||
+            includesQuery(entry.slug, normalizedQuery) ||
+            includesQuery(entry.contentTypeSlug, normalizedQuery)
+        )
+        .map((entry) => mapEntrySearchResult(entry));
+
+      const mediaResults = state.mediaAssets
+        .filter((asset) => asset.workspaceId === resolvedWorkspaceId)
+        .filter(
+          (asset) =>
+            includesQuery(asset.filename, normalizedQuery) ||
+            includesQuery(asset.title, normalizedQuery) ||
+            includesQuery(asset.altText, normalizedQuery)
+        )
+        .map((asset) => mapMediaSearchResult(asset));
+
+      return [...entryResults, ...mediaResults].sort(compareSearchResults);
+    },
+    async listApiTokens(workspaceId) {
+      const resolvedWorkspaceId = resolveWorkspaceId(state, workspaceId) ?? workspaceId;
+      return state.apiTokens
+        .filter((token) => token.workspaceId === resolvedWorkspaceId)
+        .map(({ tokenHash: _tokenHash, ...token }) => token);
+    },
+    async createApiToken(input: CreateApiTokenInput) {
+      const workspaceId = resolveWorkspaceId(state, input.workspaceId) ?? input.workspaceId;
+      const timestamp = nowIso();
+      const token: ApiTokenRecord & { tokenHash?: string } = {
+        id: randomUUID(),
+        workspaceId,
+        name: input.name,
+        prefix: input.prefix,
+        scopes: [...input.scopes],
+        isActive: input.isActive,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+        tokenHash: input.tokenHash
+      };
+
+      state.apiTokens.push(token);
+      const { tokenHash: _tokenHash, ...safeToken } = token;
+      return safeToken;
+    },
+    async findApiTokenByHash(tokenHash: string) {
+      const token = state.apiTokens.find((item) => item.tokenHash === tokenHash);
+
+      if (!token) {
+        return null;
+      }
+
+      const { tokenHash: _tokenHash, ...safeToken } = token;
+      return safeToken;
+    },
+    async touchApiToken(id: string) {
+      const token = state.apiTokens.find((item) => item.id === id);
+
+      if (!token) {
+        return null;
+      }
+
+      const timestamp = nowIso();
+      token.lastUsedAt = timestamp;
+      token.updatedAt = timestamp;
+
+      const { tokenHash: _tokenHash, ...safeToken } = token;
+      return safeToken;
+    },
     async listWebhooks(workspaceId) {
       const resolvedWorkspaceId = resolveWorkspaceId(state, workspaceId) ?? workspaceId;
       return state.webhooks.filter((webhook) => webhook.workspaceId === resolvedWorkspaceId);
+    },
+    async listWebhookDeliveries(workspaceId, webhookId) {
+      const resolvedWorkspaceId = resolveWorkspaceId(state, workspaceId) ?? workspaceId;
+      return state.webhookDeliveries.filter(
+        (delivery) =>
+          delivery.workspaceId === resolvedWorkspaceId &&
+          (webhookId ? delivery.webhookId === webhookId : true)
+      );
     },
     async createWebhook(input: CreateWebhookInput) {
       const workspaceId = resolveWorkspaceId(state, input.workspaceId) ?? input.workspaceId;
@@ -660,6 +990,23 @@ export function createInMemoryCmsRepository(
 
       state.webhookDeliveries.push(delivery);
       return delivery;
+    },
+    async updateWebhookDelivery(input: UpdateWebhookDeliveryInput) {
+      const index = state.webhookDeliveries.findIndex((delivery) => delivery.id === input.id);
+
+      if (index === -1) {
+        return null;
+      }
+
+      const current = state.webhookDeliveries[index]!;
+      const updated: WebhookDeliveryRecord = {
+        ...current,
+        ...input,
+        updatedAt: nowIso()
+      };
+
+      state.webhookDeliveries[index] = updated;
+      return updated;
     },
     async listAiGenerations(workspaceId) {
       const resolvedWorkspaceId = resolveWorkspaceId(state, workspaceId) ?? workspaceId;

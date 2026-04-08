@@ -1,0 +1,153 @@
+name: west-ai-cms-prod
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    env_file:
+      - ${ENV_FILE:-.env.production.example}
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-west_ai_cms}
+      POSTGRES_USER: ${POSTGRES_USER:-west_ai_cms}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-west_ai_cms_password}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-west_ai_cms} -d ${POSTGRES_DB:-west_ai_cms}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    env_file:
+      - ${ENV_FILE:-.env.production.example}
+    command: ["redis-server", "--appendonly", "yes", "--loglevel", "warning"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    env_file:
+      - ${ENV_FILE:-.env.production.example}
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-west-ai-cms}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-west-ai-cms-secret}
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio_data:/data
+
+  minio-init:
+    image: minio/mc:latest
+    restart: "no"
+    depends_on:
+      - minio
+    env_file:
+      - ${ENV_FILE:-.env.production.example}
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-west-ai-cms}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-west-ai-cms-secret}
+      S3_BUCKET: ${S3_BUCKET:-west-ai-cms-media}
+    entrypoint: ["/bin/sh", "/init/init-bucket.sh"]
+    volumes:
+      - ./docker/minio/init-bucket.sh:/init/init-bucket.sh:ro
+
+  bootstrap:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    image: west-ai-cms-bootstrap:latest
+    restart: "no"
+    env_file:
+      - ${ENV_FILE:-.env.production.example}
+    environment:
+      NODE_ENV: production
+    command: ["sh", "-lc", "pnpm db:push && pnpm db:seed"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+
+  cms:
+    build:
+      context: .
+      dockerfile: apps/cms/Dockerfile
+    image: west-ai-cms-cms:latest
+    restart: unless-stopped
+    env_file:
+      - ${ENV_FILE:-.env.production.example}
+    environment:
+      CMS_APP_URL: http://localhost:3000
+      NODE_ENV: production
+    ports:
+      - "3000:3000"
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/ready').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  site:
+    build:
+      context: .
+      dockerfile: apps/site/Dockerfile
+    image: west-ai-cms-site:latest
+    restart: unless-stopped
+    env_file:
+      - ${ENV_FILE:-.env.production.example}
+    environment:
+      CMS_APP_URL: http://cms:3000
+      SITE_APP_URL: http://localhost:3001
+      NODE_ENV: production
+    ports:
+      - "3001:3001"
+    depends_on:
+      cms:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/ready').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    image: west-ai-cms-worker:latest
+    restart: unless-stopped
+    env_file:
+      - ${ENV_FILE:-.env.production.example}
+    environment:
+      CMS_APP_URL: http://cms:3000
+      NODE_ENV: production
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:

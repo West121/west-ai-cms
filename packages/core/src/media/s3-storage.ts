@@ -1,4 +1,4 @@
-import { createHash, createHmac } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import type { MediaStorageAdapter, MediaStorageUploadInput } from "./storage-adapter";
 
 export type MediaStorageUploadResult = {
@@ -49,10 +49,15 @@ function encodePath(path: string) {
     .join("/");
 }
 
+function buildStorageKey(workspaceId: string, filename: string) {
+  const safeFilename = filename.trim().replace(/\s+/g, "-");
+  return `${workspaceId}/${randomUUID()}-${safeFilename}`;
+}
+
 export function createS3StorageAdapter(config: S3StorageConfig): MediaStorageAdapter {
   return {
     async upload(input: MediaStorageUploadInput) {
-      const key = `${input.workspaceId}/${input.filename}`.replace(/\s+/g, "-");
+      const key = buildStorageKey(input.workspaceId, input.filename);
       const body = new Uint8Array(await input.file.arrayBuffer());
       const now = new Date();
       const amzDate = toAmzDate(now);
@@ -113,9 +118,9 @@ export function createS3StorageAdapter(config: S3StorageConfig): MediaStorageAda
 
       return {
         storageKey: key,
-        url:
-          config.publicBaseUrl?.replace(/\/$/, "") ??
-          new URL(canonicalUri, config.endpoint).toString(),
+        url: config.publicBaseUrl
+          ? `${config.publicBaseUrl.replace(/\/$/, "")}/${encodePath(key)}`
+          : new URL(canonicalUri, config.endpoint).toString(),
         size: input.size
       };
     }

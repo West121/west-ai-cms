@@ -46,6 +46,7 @@ export function signWebhookPayload(secret: string, payload: Record<string, unkno
 export async function deliverWebhook(input: DeliverWebhookInput) {
   const now = input.now ?? new Date();
   const fetchImpl = input.fetchImpl ?? fetch;
+  const maxAttempts = input.maxAttempts ?? 3;
   const body = JSON.stringify(input.delivery.payload);
   const headers: Record<string, string> = {
     "content-type": "application/json",
@@ -71,9 +72,20 @@ export async function deliverWebhook(input: DeliverWebhookInput) {
     });
   } catch (error) {
     const retryDelayMs = getNextRetryDelayMs(input.delivery.attempt);
+    const nextAttempt = input.delivery.attempt + 1;
+
+    if (nextAttempt > maxAttempts) {
+      return {
+        ...input.delivery,
+        attempt: nextAttempt,
+        status: "failed",
+        responseBody: error instanceof Error ? error.message : "Webhook delivery failed"
+      };
+    }
 
     return {
       ...input.delivery,
+      attempt: nextAttempt,
       status: "retrying",
       responseBody: error instanceof Error ? error.message : "Webhook delivery failed",
       nextRetryAt: new Date(now.getTime() + retryDelayMs).toISOString()
@@ -92,8 +104,17 @@ export async function deliverWebhook(input: DeliverWebhookInput) {
 
   const responseBody = await response.text().catch(() => "");
   const retryDelayMs = getNextRetryDelayMs(input.delivery.attempt);
-  const maxAttempts = input.maxAttempts ?? 3;
   const nextAttempt = input.delivery.attempt + 1;
+
+  if (nextAttempt > maxAttempts) {
+    return {
+      ...input.delivery,
+      attempt: nextAttempt,
+      status: "failed",
+      responseStatus: response.status,
+      responseBody
+    };
+  }
 
   return {
     ...input.delivery,

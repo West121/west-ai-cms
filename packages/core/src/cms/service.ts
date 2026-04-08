@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { createContentTypeInputSchema } from "../content-types/create-content-type";
 import { createEntryInputSchema } from "../entries/create-entry";
@@ -36,9 +37,17 @@ export const transitionEntryInputSchema = z.object({
     "approve",
     "reject",
     "publish",
+    "rollback",
     "archive",
     "restore"
   ])
+});
+
+export const listAuditLogsInputSchema = z.object({
+  workspaceId: z.string().min(1),
+  action: z.string().min(1).optional(),
+  targetType: z.string().min(1).optional(),
+  actorId: z.string().min(1).optional()
 });
 
 export const createWebhookInputSchema = z.object({
@@ -50,11 +59,30 @@ export const createWebhookInputSchema = z.object({
   isActive: z.boolean().default(true)
 });
 
+export const createApiTokenInputSchema = z.object({
+  workspaceId: z.string().min(1),
+  name: z.string().min(1),
+  scopes: z.array(z.string().min(1)).default(["read:*"]),
+  isActive: z.boolean().default(true)
+});
+
+function hashApiToken(token: string) {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+function buildPlainTextApiToken(prefix: string) {
+  return `wacms_${prefix}.${randomBytes(24).toString("hex")}`;
+}
+
 export async function listContentTypes(
   repository: CmsRepository,
   workspaceId: string
 ) {
   return repository.listContentTypes(workspaceId);
+}
+
+export async function listAuditLogs(repository: CmsRepository, input: unknown) {
+  return repository.listAuditLogs(listAuditLogsInputSchema.parse(input));
 }
 
 export async function createContentType(
@@ -77,30 +105,42 @@ export async function updateEntry(repository: CmsRepository, input: unknown) {
 }
 
 export async function transitionEntry(repository: CmsRepository, input: unknown) {
-  return repository.transitionEntry(transitionEntryInputSchema.parse(input));
+  const parsed = transitionEntryInputSchema.parse(input);
+
+  if (parsed.action === "rollback") {
+    return repository.rollbackEntryPublication({
+      workspaceId: parsed.workspaceId,
+      entryId: parsed.entryId
+    });
+  }
+
+  return repository.transitionEntry(parsed);
 }
 
 export async function listPublishedPostsByWorkspaceSlug(
   repository: CmsRepository,
-  workspaceSlug: string
+  workspaceSlug: string,
+  locale?: string
 ) {
-  return repository.listPublishedPostsByWorkspaceSlug(workspaceSlug);
+  return repository.listPublishedPostsByWorkspaceSlug(workspaceSlug, locale);
 }
 
 export async function getPublishedPageBySlug(
   repository: CmsRepository,
   workspaceSlug: string,
-  slug: string
+  slug: string,
+  locale?: string
 ) {
-  return repository.getPublishedPageBySlug(workspaceSlug, slug);
+  return repository.getPublishedPageBySlug(workspaceSlug, slug, locale);
 }
 
 export async function getPublishedNavigationByKey(
   repository: CmsRepository,
   workspaceSlug: string,
-  key: string
+  key: string,
+  locale?: string
 ) {
-  return repository.getPublishedNavigationByKey(workspaceSlug, key);
+  return repository.getPublishedNavigationByKey(workspaceSlug, key, locale);
 }
 
 export async function getPreviewEntry(
@@ -116,6 +156,73 @@ export async function listMediaAssets(
   workspaceId: string
 ) {
   return repository.listMediaAssets(workspaceId);
+}
+
+export const searchWorkspaceContentInputSchema = z.object({
+  workspaceId: z.string().min(1),
+  query: z.string().default("")
+});
+
+export async function searchWorkspaceContent(
+  repository: CmsRepository,
+  input: unknown
+) {
+  const parsed = searchWorkspaceContentInputSchema.parse(input);
+  return repository.searchWorkspaceContent(parsed.workspaceId, parsed.query);
+}
+
+export async function listApiTokens(
+  repository: CmsRepository,
+  workspaceId: string
+) {
+  return repository.listApiTokens(workspaceId);
+}
+
+export async function createApiToken(
+  repository: CmsRepository,
+  input: unknown
+) {
+  const parsed = createApiTokenInputSchema.parse(input);
+  const prefix = randomBytes(4).toString("hex");
+  const token = buildPlainTextApiToken(prefix);
+  const record = await repository.createApiToken({
+    workspaceId: parsed.workspaceId,
+    name: parsed.name,
+    scopes: parsed.scopes,
+    isActive: parsed.isActive,
+    prefix,
+    tokenHash: hashApiToken(token)
+  });
+
+  return {
+    ...record,
+    token
+  };
+}
+
+export async function authenticateApiToken(
+  repository: CmsRepository,
+  input: {
+    token: string;
+    requiredScope?: string;
+  }
+) {
+  const record = await repository.findApiTokenByHash(hashApiToken(input.token));
+
+  if (!record || !record.isActive) {
+    return null;
+  }
+
+  if (
+    input.requiredScope &&
+    !record.scopes.includes("read:*") &&
+    !record.scopes.includes(input.requiredScope)
+  ) {
+    return null;
+  }
+
+  const touched = await repository.touchApiToken(record.id);
+  return touched ?? record;
 }
 
 export async function createMediaAsset(
@@ -162,6 +269,14 @@ export async function listWebhooks(repository: CmsRepository, workspaceId: strin
   return repository.listWebhooks(workspaceId);
 }
 
+export async function listWebhookDeliveries(
+  repository: CmsRepository,
+  workspaceId: string,
+  webhookId?: string
+) {
+  return repository.listWebhookDeliveries(workspaceId, webhookId);
+}
+
 export async function createWebhook(
   repository: CmsRepository,
   input: unknown
@@ -189,6 +304,10 @@ export async function queueWebhookDelivery(
     payload: parsed.payload,
     attempt: parsed.attempt
   });
+  const nextRetryAt =
+    delivery.attempt > 1
+      ? new Date(Date.now() + delivery.nextRetryDelayMs).toISOString()
+      : undefined;
 
   return repository.createWebhookDelivery({
     workspaceId: parsed.workspaceId,
@@ -197,7 +316,7 @@ export async function queueWebhookDelivery(
     payload: delivery.payload,
     attempt: delivery.attempt,
     status: "queued",
-    nextRetryAt: new Date(Date.now() + delivery.nextRetryDelayMs).toISOString()
+    nextRetryAt
   });
 }
 

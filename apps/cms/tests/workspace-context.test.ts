@@ -30,4 +30,32 @@ describe("resolveWorkspaceContext", () => {
     expect(result.membership?.role).toBe("EDITOR");
     expect(result.userId).toBe("user_1");
   });
+
+  it("rejects mismatched workspace access", async () => {
+    const result = await resolveWorkspaceContext({
+      session: {
+        userId: "user_1",
+        workspace: {
+          id: "workspace_1",
+          slug: "alpha",
+          name: "Alpha"
+        },
+        membership: {
+          userId: "user_1",
+          workspaceId: "workspace_1",
+          role: "EDITOR"
+        }
+      },
+      workspaceSlug: "beta",
+      resolveWorkspaceBySlug: async (workspaceSlug) => ({
+        id: "workspace_2",
+        slug: workspaceSlug,
+        name: "Beta"
+      })
+    });
+
+    expect(result.workspace?.slug).toBe("beta");
+    expect(result.membership).toBeNull();
+    expect(result.userId).toBe("user_1");
+  });
 });

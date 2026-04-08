@@ -1,9 +1,15 @@
 import type { z } from "zod";
+import type {
+  AuditLogRecord as CoreAuditLogRecord,
+  ListAuditLogsInput as CoreListAuditLogsInput
+} from "../audit/types";
 import type { createContentTypeInputSchema } from "../content-types/create-content-type";
 import type { createEntryInputSchema } from "../entries/create-entry";
 
 export type ContentTypeInput = z.input<typeof createContentTypeInputSchema>;
 export type EntryInput = z.input<typeof createEntryInputSchema>;
+export type AuditLogRecord = CoreAuditLogRecord;
+export type ListAuditLogsInput = CoreListAuditLogsInput;
 
 export type ContentFieldRecord = {
   id: string;
@@ -41,6 +47,13 @@ export type EntryRevisionRecord = {
   updatedAt: string;
 };
 
+export type EntryPublicationRecord = {
+  id: string;
+  revisionId: string;
+  publishedAt: string;
+  unpublishedAt?: string;
+};
+
 export type EntryRecord = {
   id: string;
   workspaceId: string;
@@ -52,6 +65,8 @@ export type EntryRecord = {
   createdAt: string;
   updatedAt: string;
   currentRevision: EntryRevisionRecord;
+  revisions: EntryRevisionRecord[];
+  publicationHistory: EntryPublicationRecord[];
   publishedAt?: string;
 };
 
@@ -72,6 +87,7 @@ export type TransitionEntryInput = {
     | "approve"
     | "reject"
     | "publish"
+    | "rollback"
     | "archive"
     | "restore";
 };
@@ -102,6 +118,21 @@ export type PublishedNavigation = {
   }>;
 };
 
+export type CmsSearchResultType = "entry" | "media";
+
+export type CmsSearchResultRecord = {
+  id: string;
+  workspaceId: string;
+  type: CmsSearchResultType;
+  title: string;
+  description: string;
+  updatedAt: string;
+  entryId?: string;
+  contentTypeSlug?: string;
+  slug?: string;
+  filename?: string;
+};
+
 export type PreviewEntry = {
   id: string;
   slug?: string;
@@ -126,6 +157,19 @@ export type MediaAssetRecord = {
   updatedAt: string;
 };
 
+export type ApiTokenRecord = {
+  id: string;
+  workspaceId: string;
+  name: string;
+  prefix: string;
+  scopes: string[];
+  isActive: boolean;
+  lastUsedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+  token?: string;
+};
+
 export type WebhookRecord = {
   id: string;
   workspaceId: string;
@@ -146,7 +190,10 @@ export type WebhookDeliveryRecord = {
   payload: Record<string, unknown>;
   attempt: number;
   status: string;
+  responseStatus?: number;
+  responseBody?: string;
   nextRetryAt?: string;
+  deliveredAt?: string;
   createdAt: string;
   updatedAt: string;
 };

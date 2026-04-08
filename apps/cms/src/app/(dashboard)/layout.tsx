@@ -35,6 +35,30 @@ export default async function DashboardLayout({
           <a href="/content" style={{ color: "#5f430f", textDecoration: "none" }}>
             {tNavigation("content")}
           </a>
+          <a href="/pages" style={{ color: "#5f430f", textDecoration: "none" }}>
+            {tNavigation("pages")}
+          </a>
+          <a href="/posts" style={{ color: "#5f430f", textDecoration: "none" }}>
+            {tNavigation("posts")}
+          </a>
+          <a href="/navigation" style={{ color: "#5f430f", textDecoration: "none" }}>
+            {tNavigation("menus")}
+          </a>
+          <a href="/media" style={{ color: "#5f430f", textDecoration: "none" }}>
+            {tNavigation("media")}
+          </a>
+          <a href="/tokens" style={{ color: "#5f430f", textDecoration: "none" }}>
+            {tNavigation("tokens")}
+          </a>
+          <a href="/webhooks" style={{ color: "#5f430f", textDecoration: "none" }}>
+            {tNavigation("webhooks")}
+          </a>
+          <a href="/audit" style={{ color: "#5f430f", textDecoration: "none" }}>
+            {tNavigation("audit")}
+          </a>
+          <a href="/search" style={{ color: "#5f430f", textDecoration: "none" }}>
+            {tNavigation("search")}
+          </a>
         </nav>
       </aside>
       <main style={{ padding: "2rem 3rem" }}>{children}</main>

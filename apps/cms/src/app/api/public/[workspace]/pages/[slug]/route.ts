@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getPublishedPageBySlug } from "@west-ai-cms/core/cms/service";
 import { getCmsRepository } from "../../../../../../lib/cms-backend";
+import { requireOptionalPublicApiToken } from "../../../../../../lib/public-api-token";
 
 type RouteContext = {
   params: Promise<{
@@ -9,9 +10,16 @@ type RouteContext = {
   }>;
 };
 
-export async function GET(_request: Request, context: RouteContext) {
+export async function GET(request: Request, context: RouteContext) {
+  const tokenGuard = await requireOptionalPublicApiToken(request, "read:pages");
+
+  if (!tokenGuard.ok) {
+    return tokenGuard.response;
+  }
+
   const { slug, workspace } = await context.params;
-  const page = await getPublishedPageBySlug(getCmsRepository(), workspace, slug);
+  const locale = new URL(request.url).searchParams.get("locale") ?? undefined;
+  const page = await getPublishedPageBySlug(getCmsRepository(), workspace, slug, locale);
 
   if (!page) {
     return NextResponse.json({ error: "Page not found" }, { status: 404 });
@@ -22,7 +30,8 @@ export async function GET(_request: Request, context: RouteContext) {
       data: page,
       meta: {
         slug,
-        workspace
+        workspace,
+        locale
       }
     },
     { status: 200 }

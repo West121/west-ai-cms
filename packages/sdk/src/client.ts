@@ -24,11 +24,13 @@ export async function fetchPublishedPosts(
   workspace: string,
   options?: {
     baseUrl?: string;
+    locale?: string;
     fetcher?: typeof fetch;
   }
 ) {
   const fetcher = options?.fetcher ?? fetch;
   const baseUrl = options?.baseUrl;
+  const locale = options?.locale;
 
   if (!baseUrl) {
     if (!isDemoModeEnabled()) {
@@ -38,7 +40,13 @@ export async function fetchPublishedPosts(
     return fallbackPosts;
   }
 
-  const response = await fetcher(`${baseUrl}/api/public/${workspace}/posts`, {
+  const url = new URL(`${baseUrl}/api/public/${workspace}/posts`);
+
+  if (locale) {
+    url.searchParams.set("locale", locale);
+  }
+
+  const response = await fetcher(url, {
     headers: {
       "content-type": "application/json"
     }

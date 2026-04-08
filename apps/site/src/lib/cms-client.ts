@@ -176,7 +176,8 @@ export async function getPosts(workspace: string, locale: string | null | undefi
   }
 
   return fetchPublishedPosts(workspace, {
-    baseUrl
+    baseUrl,
+    locale: normalizedLocale
   });
 }
 
@@ -186,9 +187,14 @@ export async function getPage(
   locale: string | null | undefined = defaultLocale
 ) {
   const normalizedLocale = resolveLocale(locale);
+  const path = new URL(
+    `/api/public/${workspace}/pages/${slug}`,
+    "http://localhost"
+  );
+  path.searchParams.set("locale", normalizedLocale);
 
   return fetchJson(
-    `/api/public/${workspace}/pages/${slug}`,
+    `${path.pathname}${path.search}`,
     getLocalizedFallbackPage(workspace, slug, normalizedLocale)
   );
 }
@@ -199,9 +205,14 @@ export async function getNavigation(
   locale: string | null | undefined = defaultLocale
 ) {
   const normalizedLocale = resolveLocale(locale);
+  const path = new URL(
+    `/api/public/${workspace}/navigation/${key}`,
+    "http://localhost"
+  );
+  path.searchParams.set("locale", normalizedLocale);
 
   return fetchJson(
-    `/api/public/${workspace}/navigation/${key}`,
+    `${path.pathname}${path.search}`,
     getLocalizedFallbackNavigation(workspace, normalizedLocale)
   );
 }
